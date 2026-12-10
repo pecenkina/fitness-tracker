@@ -15,11 +15,16 @@ async function matches(password,hash){
   return /^[0-9a-f]{128}$/.test(expected) && timingSafeEqual(actual,Buffer.from(expected,'hex'));
 }
 
+function sessionToken(req,id) {
+  const name = cookieName(id)+'=';
+  const value = (req.headers.cookie ?? '').split(';').map(p=>p.trim()).find(p=>p.startsWith(name))?.slice(name.length);
+  return /^[a-f0-9]{64}$/.test(value) ? value : null;
+}
+
 export function requireAccount(db){
   return async(req,res,next)=>{
     const id=req.get('X-Forma-Account');
-    const token=/^[1-9]\d{0,9}$/.test(id) && (req.headers.cookie ?? '').split(';')
-      .map(p=>p.trim()).find(p=>p.startsWith(cookieName(id)+'='))?.split('=')[1];
+    const token=/^[1-9]\d{0,9}$/.test(id) && sessionToken(req,id);
     const user=token && (await db.query(`SELECT u.id,u.email,u.email_verified,u.profile_complete,
       (u.moderator AND u.email_verified) AS moderator,s.remembered,
       s.authenticated_at>now()-interval '5 minutes' AS recent
@@ -35,7 +40,6 @@ export function requireAccount(db){
 
 export function accounts(db){
   const router=express.Router();
-  router.use(express.json({limit:'4kb'}));
   router.get('/settings',(_req,res)=>res.json({mailEnabled,registrationOpen:!publicOrigin || mailEnabled}));
   const byEmail=limiter(10,req=>digest(emailOf(req)));
   router.post('/code',limiter(12),limiter(3,req=>digest(emailOf(req))),async(req,res)=>{
@@ -77,8 +81,11 @@ export function accounts(db){
       const remembered=remember===true;
       const age=(remembered?720:8)*3600_000;
       await db.query('DELETE FROM sessions WHERE expires_at<=now()');
-      await db.query(`INSERT INTO sessions(digest,user_id,expires_at,remembered,authenticated_at)
-        VALUES($1,$2,now()+$3::bigint*interval '1 millisecond',$4,now())`,[digest(token),user.id,age,remembered]);
+      const previous = sessionToken(req,user.id);
+      await db.query(`WITH replaced AS (
+        DELETE FROM sessions WHERE user_id=$2 AND digest=$5
+      ) INSERT INTO sessions(digest,user_id,expires_at,remembered,authenticated_at)
+        VALUES($1,$2,now()+$3::bigint*interval '1 millisecond',$4,now())`,[digest(token),user.id,age,remembered,previous ? digest(previous) : null]);
       res.cookie(cookieName(user.id),token,{...cookieOptions,...(remembered?{maxAge:age}:{})})
         .set('Cache-Control','no-store').json({...user,remembered});
     });

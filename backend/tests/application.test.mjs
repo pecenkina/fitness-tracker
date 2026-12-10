@@ -123,6 +123,7 @@ test('Journal API with migrated PostgreSQL', async t => {
       await request(workouts,{user:owner,method:'POST',body,status:400});
     }
     assert.deepEqual(await request(workouts,{user:owner}),[]);
+    await request(plans+'/abc',{method:'PUT',user:owner,body:entry,status:400});
     await request(workouts+'/abc',{method:'DELETE',user:owner,status:400});
     await request(workouts+'/2147483647',{method:'PUT',user:owner,body:entry,status:404});
     await request('/api/local/shares/missing/import',{method:'POST',user:owner,status:404});
@@ -139,6 +140,9 @@ test('Journal API with migrated PostgreSQL', async t => {
     const moderator = await register('mod@example.test');
     await db.query('UPDATE users SET moderator=true,email_verified=true WHERE id=$1',[moderator.id]);
     const {items} = await request(queue,{user:moderator});
+    await db.query("UPDATE sessions SET authenticated_at=now()-interval '10 minutes' WHERE user_id=$1",[moderator.id]);
+    await request(queue+'/'+items[0].id+'/approve',{user:moderator,method:'POST',status:428});
+    await request(auth+'reauth',{user:moderator,method:'POST',body:{password},status:204});
     for (const [i,decision] of ['approve','reject'].entries()) {
       const item = items.find(row=>row.name===names[i]);
       const path = queue+'/'+item.id+'/'+decision;

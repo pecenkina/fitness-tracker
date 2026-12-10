@@ -9,7 +9,7 @@ import {protectJournal,publicOrigin} from './security.mjs';
 import {community} from './community.mjs';
 
 const db = new pg.Pool({connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 4000});
-db.on('error', error => console.error('PostgreSQL:', error.message));
+db.on('error', () => console.error('PostgreSQL: соединение с базой прервано.'));
 const app = express();
 const host=process.env.HOST || '127.0.0.1';
 if (process.argv.includes('--local-journal')) {
@@ -18,6 +18,14 @@ if (process.argv.includes('--local-journal')) {
     const {rows}=await db.query("SELECT has_column_privilege(current_user,'users','moderator','UPDATE') AS excessive");
     if(rows[0].excessive)throw Error('Для сетевого запуска используйте роль приложения без права назначения модераторов.');
   }
+  const smallJson = express.json({limit:'4kb'});
+  const journalJson = express.json({limit:'200kb'});
+  app.use('/api', (req,res,next) => {
+    if (!req.headers['transfer-encoding'] && !Number(req.headers['content-length'])) return next();
+    if (!req.is('application/json')) return res.status(415).json({error:'Требуется application/json.'});
+    const journalEntry = /^[/]local[/](workouts|plans)([/][0-9]+)?[/]?$/i.test(req.path);
+    return (journalEntry ? journalJson : smallJson)(req,res,next);
+  });
   app.use('/api/auth',accounts(db));
   app.use('/api/local',requireAccount(db));
   app.use('/api/local/profile',localProfile(db));
@@ -90,8 +98,10 @@ app.get('/api/exercisedb/:id', async (req, res) => {
 });
 
 app.use((error, req, res, next) => {
-  if (res.headersSent) return next(error);
-  console.error(error.message);
+  if (res.headersSent) return next(new Error('Ошибка передачи ответа API.'));
+  const clientErrors = {400:'Некорректное тело запроса.',413:'Слишком большой запрос.',415:'Неподдерживаемый формат запроса.'};
+  if (Object.hasOwn(clientErrors,error.status)) return res.status(error.status).json({error:clientErrors[error.status]});
+  console.error('Ошибка обработки запроса к API.');
   res.status(500).json({error: 'Не удалось обработать запрос'});
 });
 

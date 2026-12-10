@@ -24,7 +24,13 @@ export function protectJournal(app,host) {
       : localHosts.has(req.hostname);
     if (!allowed) return res.status(403).json({error:'Используйте настроенный адрес журнала.'});
     const origin=req.get('Origin');
-    if (origin && origin !== (publicOrigin || 'http://'+req.get('host'))) return res.sendStatus(403);
+    if (origin !== undefined && origin !== (publicOrigin || 'http://'+req.get('host'))) return res.sendStatus(403);
+    if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
+      const site = req.get('Sec-Fetch-Site');
+      if (site === 'cross-site' || site === 'same-site') return res.sendStatus(403);
+      // API clients without Origin must use a header that browser forms cannot set.
+      if (!origin && !req.get('X-Forma-Account') && !req.is('application/json')) return res.sendStatus(403);
+    }
     next();
   });
 }

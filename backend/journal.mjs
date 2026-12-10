@@ -17,8 +17,14 @@ function validWorkout(value, plan) {
           s.weight_kg < 100000 && /^\d+(\.\d{1,2})?$/.test(String(s.weight_kg))))));
 }
 
+function validateId(req,res,next,id) {
+  if (!/^[1-9]\d*$/.test(id) || !positive(Number(id))) return res.status(400).json({error:'Некорректный номер записи.'});
+  next();
+}
+
 export function localJournal(db) {
   const router = express.Router();
+  router.param('id',validateId);
   router.get('/', async (req, res) => {
     const result = await db.query(`
       SELECT w.id, w.name, to_char(w.workout_date, 'YYYY-MM-DD') AS workout_date, w.duration_minutes, w.status,
@@ -34,10 +40,6 @@ export function localJournal(db) {
     res.set('Cache-Control', 'no-store').json(result.rows);
   });
 
-  router.param('id', (req, res, next, id) => {
-    if (!/^[1-9]\d*$/.test(id) || !positive(Number(id))) return res.status(400).json({error: 'Некорректный номер записи'});
-    next();
-  });
   router.delete('/:id', async (req, res) => {
     const result = await db.query(`DELETE FROM workouts w USING users u WHERE w.user_id=u.id
       AND u.id=$1 AND w.id=$2 AND w.status=$3`, [req.account.id, req.params.id,req.query.status ?? 'completed']);
@@ -45,14 +47,14 @@ export function localJournal(db) {
     res.sendStatus(204);
   });
 
-  const parse = express.json({limit: '200kb'});
-  router.post('/', parse, saveEntry(db, false));
-  router.put('/:id', parse, saveEntry(db, false));
+  router.post('/', saveEntry(db, false));
+  router.put('/:id', saveEntry(db, false));
   return router;
 }
 
 export function localPlans(db) {
   const router = express.Router();
+  router.param('id',validateId);
   router.get('/', async (req, res) => {
     const result = await db.query(`SELECT p.id, p.name,
       (SELECT json_agg(json_build_object('exercise_id', e.id, 'name', e.name, 'sets',
@@ -64,9 +66,9 @@ export function localPlans(db) {
     res.set('Cache-Control','no-store').json(result.rows);
   });
 
-  router.put('/:id', express.json({limit:'200kb'}),saveEntry(db,true));
+  router.put('/:id', saveEntry(db,true));
   const create=saveEntry(db,true);
-  router.post('/', express.json({limit:'200kb'}), async (req, res) => {
+  router.post('/',  async (req, res) => {
     if (req.body?.exercises !== undefined) return create(req,res);
     const {workout_id, name} = req.body ?? {};
     if (!positive(workout_id) || typeof name !== 'string' || !name.trim() || name.length > 120) {
@@ -93,9 +95,6 @@ export function localPlans(db) {
   });
 
   router.delete('/:id', async (req,res) => {
-    if (!/^[1-9]\d*$/.test(req.params.id) || !positive(Number(req.params.id))) {
-      return res.status(400).json({error:'Некорректный номер плана'});
-    }
     const result=await db.query(`DELETE FROM plans p USING users u WHERE p.user_id=u.id
       AND u.id=$1 AND p.id=$2`,[req.account.id,req.params.id]);
     if (!result.rowCount) return res.status(404).json({error:'План не найден'});
@@ -165,7 +164,7 @@ async function writeExercises(client,id,exercises,plan) {
 
 export function customExercises(db) {
   const router=express.Router();
-  router.post('/',express.json(),async (req,res)=>{
+  router.post('/',async (req,res)=>{
     const {name,description='',equipment='',muscle='',difficulty='beginner'}=req.body ?? {};
     if (typeof name!=='string' || !name.trim() || name.length>120 ||
       [description,equipment,muscle].some(v=>typeof v!=='string' || v.length>500) ||
@@ -197,14 +196,14 @@ export function localProfile(db) {
       gender, goal FROM users WHERE id=$1`,[req.account.id]);
     res.json(result.rows[0] ?? {});
   });
-  router.put('/goals',express.json(),async (req,res)=>{
+  router.put('/goals',async (req,res)=>{
     if (!req.account.profile_complete) return res.status(403).json({error:'Сначала заполните профиль.'});
     const goals = await validatedGoals(db,req.body?.goals);
     if (!goals) return res.status(400).json({error:'Выберите группы мышц из списка.'});
     await db.query('UPDATE users SET goal=$2 WHERE id=$1',[req.account.id,goals]);
     res.sendStatus(204);
   });
-  router.put('/',express.json(),async (req,res)=>{
+  router.put('/',async (req,res)=>{
     const {display_name,weight_kg,height_cm,birth_date,gender,goal}=req.body ?? {};
     if (typeof display_name!=='string' || !display_name.trim() || display_name.length>120 ||
         !['Мужской','Женский'].includes(gender) ||

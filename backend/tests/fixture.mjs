@@ -5,13 +5,14 @@ import {readdir, readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 
-export async function server(t, databaseUrl) {
+export async function server(t, databaseUrl, onStderr) {
   const child = spawn(process.execPath, ['server.mjs', '--local-journal'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)),
     env: {...process.env, HOST:'127.0.0.1', PORT:'0', DATABASE_URL:databaseUrl,
       PUBLIC_ORIGIN:'', SMTP_URL:'', MAIL_FROM:'', COOKIE_SECURE:'false'},
-    stdio:['ignore', 'pipe', 'inherit']
+    stdio:['ignore', 'pipe', onStderr ? 'pipe' : 'inherit']
   });
+  if (onStderr) child.stderr.on('data',onStderr);
   const closed = once(child, 'close');
   t.after(async () => { child.kill(); await closed; });
   let log = '';
