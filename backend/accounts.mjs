@@ -20,7 +20,7 @@ export function requireAccount(db){
     const id=req.get('X-Forma-Account');
     const token=/^[1-9]\d{0,9}$/.test(id) && (req.headers.cookie ?? '').split(';')
       .map(p=>p.trim()).find(p=>p.startsWith(cookieName(id)+'='))?.split('=')[1];
-    const user=token && (await db.query(`SELECT u.id,u.email,u.email_verified,
+    const user=token && (await db.query(`SELECT u.id,u.email,u.email_verified,u.profile_complete,
       (u.moderator AND u.email_verified) AS moderator,s.remembered,
       s.authenticated_at>now()-interval '5 minutes' AS recent
       FROM sessions s JOIN users u ON u.id=s.user_id
@@ -64,12 +64,12 @@ export function accounts(db){
           DELETE FROM email_challenges WHERE email=$1 AND digest=$3 AND expires_at>now() RETURNING email
         ) INSERT INTO users(email,password_hash,email_verified)
           SELECT $1,$2,EXISTS(SELECT FROM proof) WHERE NOT $4 OR EXISTS(SELECT FROM proof)
-          ON CONFLICT DO NOTHING RETURNING id,email,email_verified,moderator`,
+          ON CONFLICT DO NOTHING RETURNING id,email,email_verified,moderator,profile_complete`,
           [email,hash,digest(typeof code==='string'?code.trim():''),mailEnabled]);
         if(!result.rowCount)return res.status(400).json({error:'Регистрация не завершена. Проверьте код или войдите в существующий аккаунт.'});
         user=result.rows[0];
       }else{
-        user=(await db.query('SELECT id,email,email_verified,(moderator AND email_verified) AS moderator,password_hash FROM users WHERE lower(email)=$1',[email])).rows[0];
+        user=(await db.query('SELECT id,email,email_verified,profile_complete,(moderator AND email_verified) AS moderator,password_hash FROM users WHERE lower(email)=$1',[email])).rows[0];
         if(!await matches(password,user?.password_hash))return res.status(401).json({error:'Проверьте почту и пароль.'});
         delete user.password_hash;
       }

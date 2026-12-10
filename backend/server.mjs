@@ -19,10 +19,12 @@ if (process.argv.includes('--local-journal')) {
     if(rows[0].excessive)throw Error('Для сетевого запуска используйте роль приложения без права назначения модераторов.');
   }
   app.use('/api/auth',accounts(db));
-  app.use('/api/local',requireAccount(db),community(db));
+  app.use('/api/local',requireAccount(db));
+  app.use('/api/local/profile',localProfile(db));
+  app.use('/api/local', (req,res,next) => req.account.profile_complete ? next()
+    : res.status(403).json({error:'Сначала заполните профиль.'}), community(db));
   app.use('/api/local/workouts', localJournal(db));
   app.use('/api/local/plans', localPlans(db));
-  app.use('/api/local/profile',localProfile(db));
   app.use('/api/local/exercises', customExercises(db));
   app.use(express.static(fileURLToPath(new URL('../frontend/dist/', import.meta.url))));
 }

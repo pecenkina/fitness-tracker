@@ -136,14 +136,14 @@ function Editor({mode,day,catalog, initial, template, selected, onClose, onSave}
   </fieldset></form>;
 }
 
-function App({user,choose,registered}:{user:Account;registered:boolean;choose:(forget?:boolean)=>void}) {
+function App({user,choose}:{user:Account;choose:(forget?:boolean)=>void}) {
   const [catalog,setCatalog] = useState<Exercise[]>([]);
   const [shareUrl,setShareUrl]=useState('');
   const regions = [...new Set(catalog.flatMap(exercise => exercise.regions))].sort((a,b)=>a.localeCompare(b,'ru'));
   const [history,setHistory] = useState<Workout[]>([]);
   const [editor,setEditor] = useState(false);
-  const [welcome,setWelcome]=useState(registered);
-  const [page,setPage] = useState<'overview'|'history'|'catalog'|'plans'|'profile'|'recommendations'>(registered?'profile':'overview');
+  const [welcome,setWelcome]=useState(!user.profile_complete);
+  const [page,setPage] = useState<'overview'|'history'|'catalog'|'plans'|'profile'|'recommendations'>(!user.profile_complete?'profile':'overview');
   const [period,setPeriod]=useState('month');
   const [query,setQuery]=useState('');
   const [dateFilter,setDateFilter]=useState('');
@@ -168,12 +168,20 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
   useEffect(() => {
     let active = true;
     setLoading(true); setError('');
-    Promise.all([request<Exercise[]>('/api/exercises'),request<Workout[]>(journal),request<Plan[]>('/api/local/plans'),request<Workout[]>(journal+'?status=draft'),request<ProfileData>('/api/local/profile')])
-      .then(([items,rows,templates,drafts,person]) => {if(active){setCatalog(items);setHistory(rows);setPlans(templates);setSchedule(drafts);setProfile(person)}})
+    async function load() {
+      const [items,person] = await Promise.all([request<Exercise[]>('/api/exercises'),request<ProfileData>('/api/local/profile')]);
+      if (!active) return;
+      setCatalog(items); setProfile(person);
+      if (welcome) return;
+      const [rows,templates,drafts] = await Promise.all([request<Workout[]>(journal),
+        request<Plan[]>('/api/local/plans'),request<Workout[]>(journal+'?status=draft')]);
+      if (active) {setHistory(rows);setPlans(templates);setSchedule(drafts);}
+    }
+    load()
       .catch(err => {if(active)setError(message(err))})
       .finally(() => {if(active)setLoading(false)});
     return () => {active=false};
-  },[revision]);
+  },[revision,welcome]);
   useEffect(()=>{
     let active=true;
     if(welcome)return;
@@ -204,7 +212,6 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
     }catch(e){setNotice(message(e))}
   }
   function navigate(target: typeof page) {
-    if(target!=='profile')setWelcome(false);
     setEditor(false); setPage(target); setShareUrl(''); setNotice('');
   }
   function edit(row?: Workout, plan?: Plan, next:Mode='workout') {
@@ -243,13 +250,13 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
     } catch (err) {setNotice(message(err))}
     finally {setBusy(false)}
   }
-  return <div className="shell"><aside><b className="brand"><i/>FORMA</b><span className="nav-label">Навигация</span><nav>
+  return <div className="shell"><aside><b className="brand"><i/>FORMA</b>{!welcome && <><span className="nav-label">Навигация</span><nav>
     <button aria-current={!editor && page==='overview' ? 'page' : undefined} onClick={() => navigate('overview')}><img src="/forma/overview.svg" alt=""/>Обзор</button>
     <button aria-current={!editor && page==='history' ? 'page' : undefined} onClick={() => navigate('history')}><img src="/forma/history.svg" alt=""/>Журнал тренировок</button>
     <button aria-current={!editor && page==='catalog' ? 'page' : undefined} onClick={() => navigate('catalog')}><img src="/forma/catalog.svg" alt=""/>Упражнения</button>
     <button aria-current={!editor && page==='recommendations'?'page':undefined} onClick={()=>navigate('recommendations')}><img src="/forma/recommendations.svg" alt=""/>Рекомендации</button>
     <button aria-current={!editor && page==='plans' ? 'page' : undefined} onClick={()=>navigate('plans')}><img src="/forma/plans.svg" alt=""/>Мои планы</button>
-    </nav><small>{user.email}</small></aside><main>
+    </nav></>}<small>{user.email}</small></aside><main>
     <div className="profile-access"><button aria-label="Профиль" title="Профиль" aria-current={!editor && page==='profile'?'page':undefined} onClick={()=>navigate('profile')}><img src="/forma/profile.svg" alt=""/></button></div>
     {editor ? <Editor mode={mode} day={mode==='schedule'?day:today()} template={template} catalog={catalog} initial={initial} selected={page==='catalog'||page==='recommendations' ? selected : []} onClose={() => navigate(page)} onSave={(id,target,date) => {
       if(target==='schedule') setDay(date);
@@ -265,7 +272,7 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
       {notice && <p role="status">{notice}</p>}
       {loading ? <p>Загружаем журнал…</p> : error ? <p role="alert">{error} <button onClick={() => reload(n => n+1)}>Повторить</button></p> :
         <>{!catalog.length && <p>Каталог пуст. Для локального показа загрузите упражнения миграцией 002_catalog_ru.sql.</p>}
-         {page==='profile'?<Profile data={profile} regions={regions} goals={goals} onSave={p=>{setProfile(p);if(welcome)navigate('overview');setNotice('Профиль сохранён.')}}/>:page==='recommendations'?<Recommendations catalog={catalog} history={history} regions={regions} goals={goals} onGoals={async values=>{
+         {page==='profile'?<Profile data={profile} regions={regions} goals={goals} onSave={p=>{setProfile(p);if(welcome){setWelcome(false);navigate('overview');}setNotice('Профиль сохранён.')}}/>:page==='recommendations'?<Recommendations catalog={catalog} history={history} regions={regions} goals={goals} onGoals={async values=>{
              await request('/api/local/profile/goals',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({goals:values})});
              setProfile(p=>({...p,goal:values.join(',')}));
            }} toPlan={ids=>{setSelected(ids);edit(undefined,undefined,'plan')}}/>:page==='plans' ? <div className="plans-layout"><section className="plan-list"><div className="line"><h2>Тренировочные планы</h2><button disabled={!catalog.length} onClick={()=>edit(undefined,undefined,'plan')}>+ Создать план</button></div>{!plans.length && <section className="card"><h2>Пока нет планов</h2>
@@ -295,4 +302,4 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
         </details>)}</>}</>}</>}
   </main></div>;
 }
-createRoot(document.getElementById('root')!).render(<Accounts>{(user,choose,registered)=><App registered={registered} key={user.id} user={user} choose={choose}/>}</Accounts>);
+createRoot(document.getElementById('root')!).render(<Accounts>{(user,choose)=><App key={user.id} user={user} choose={choose}/>}</Accounts>);

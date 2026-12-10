@@ -26,8 +26,11 @@ test('Journal API with migrated PostgreSQL', async t => {
       return result;
     }
   }
-  async function register(email) {
-    return request(auth+'register', {method:'POST', body:{email,password,remember:true}});
+  const profile = {display_name:'Пользователь',weight_kg:75,height_cm:175,birth_date:'2000-01-02',gender:'Мужской',goal:'Спина,Ноги'};
+  async function register(email,complete=true) {
+    const user = await request(auth+'register', {method:'POST', body:{email,password,remember:true}});
+    if (complete) await request('/api/local/profile',{user,method:'PUT',body:profile,status:204});
+    return user;
   }
   const owner = await register('owner@example.test');
   const other = await register('other@example.test');
@@ -35,6 +38,27 @@ test('Journal API with migrated PostgreSQL', async t => {
   const sets = [{reps:8,weight_kg:20,completed:true},{reps:7,weight_kg:null,completed:false}];
   const entry = {name:'Strength',workout_date:'2026-03-15',exercises:
     ids.slice(0,2).map(exercise_id => ({exercise_id,sets}))};
+
+  await t.test('Incomplete profile gates the journal and validates every required field',async () => {
+    const user = await register('setup@example.test',false);
+    assert.equal(user.profile_complete,false);
+    for (const path of [workouts,plans,'/api/local/moderation']) await request(path,{user,status:403});
+    await request('/api/local/profile/goals',{user,method:'PUT',body:{goals:['Ноги']},status:403});
+    for (const key of Object.keys(profile)) {
+      const partial = {...profile};
+      delete partial[key];
+      await request('/api/local/profile',{user,method:'PUT',body:partial,status:400});
+    }
+    for (const change of [{display_name:'  '},{weight_kg:0},{height_cm:-1},{birth_date:'2001-02-29'},
+      {birth_date:'9999-12-31'},{gender:'?'},{goal:'Ноги,Неизвестно'}]) {
+      await request('/api/local/profile',{user,method:'PUT',body:{...profile,...change},status:400});
+    }
+    assert.equal((await request(auth+'me',{user})).profile_complete,false);
+    await request('/api/local/profile',{user,method:'PUT',body:profile,status:204});
+    assert.equal((await request(auth+'me',{user})).profile_complete,true);
+    assert.equal((await request(auth+'login',{method:'POST',body:{email:user.email,password}})).profile_complete,true);
+    assert.deepEqual(await request(workouts,{user}),[]);
+  });
 
   await t.test('Login, remembered accounts, logout and session revocation',async () => {
     await request(auth+'login',{method:'POST',body:{email:owner.email,password:'wrong'},status:401});
@@ -55,7 +79,7 @@ test('Journal API with migrated PostgreSQL', async t => {
     const path = '/api/local/profile';
     const before = await request(path,{user:other});
     await request(path,{method:'PUT',user:owner,status:204,body:{
-      display_name:'Athlete',weight_kg:75,height_cm:175,birth_date:'2000-01-02',gender:'',goal:''
+      ...profile,display_name:'Athlete'
     }});
     assert.equal((await request(path,{user:owner})).display_name,'Athlete');
     assert.deepEqual(await request(path,{user:other}),before);
@@ -125,4 +149,20 @@ test('Journal API with migrated PostgreSQL', async t => {
     const catalog = await request('/api/exercises?q=fixture');
     assert.deepEqual(catalog.map(e=>[e.name,e.source]),[[names[0],'custom']]);
   });
+});
+
+test('Migration preserves existing profile values and recognizes completed profiles', async t => {
+  const snapshot = `SELECT email, display_name, weight_kg, height_cm, gender, goal, birth_date::text
+    FROM users WHERE email LIKE '%@legacy.test' ORDER BY email`;
+  let before;
+  const {db} = await journal(t, async (db,file) => {
+    if (file!=='009_profile_completion.sql') return;
+    await db.query(`INSERT INTO users(email,password_hash,display_name,weight_kg,height_cm,gender,goal,birth_date)
+      VALUES ('complete@legacy.test','fixture','Анна',60,170,'Женский','Спина,Ноги','2000-01-02'),
+             ('partial@legacy.test','fixture','Мария',70,NULL,NULL,'Ноги',NULL)`);
+    before = (await db.query(snapshot)).rows;
+  });
+  assert.deepEqual((await db.query(snapshot)).rows,before);
+  const flags = await db.query("SELECT profile_complete FROM users WHERE email LIKE '%@legacy.test' ORDER BY email");
+  assert.deepEqual(flags.rows.map(row=>row.profile_complete),[true,false]);
 });

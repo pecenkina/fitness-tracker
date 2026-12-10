@@ -26,7 +26,9 @@ psql -d fitness_tracker_dev -v ON_ERROR_STOP=1 -f backend/migrations/001_initial
 | --- | --- |
 | POST /auth/register, POST /auth/login | Принимают email и password. Вход создаёт сеанс. |
 | POST /auth/logout | Завершает текущий сеанс. |
-| GET /me, PATCH /me | Возвращают и изменяют профиль. Доступные поля — birth_date, gender, height_cm, weight_kg, goal. Хеш пароля исключён из ответов. |
+| GET /auth/me | Возвращает текущий аккаунт. Поле `profile_complete` также приходит при регистрации и входе. |
+| GET /local/profile, PUT /local/profile | Чтение и сохранение профиля. При сохранении обязательны `display_name`, числовые `weight_kg` и `height_cm`, `birth_date` (YYYY-MM-DD), `gender` (Мужской или Женский) и `goal` (одна или несколько областей тела из каталога, через запятую). Успех — 204. Ошибка проверки — 400. |
+| PUT /local/profile/goals | Обновляет цели заполненного профиля. Принимает массив `goals`. |
 | GET /exercises, GET /exercises/:id | Каталог и карточка. Параметры списка — q, muscle_id, equipment, difficulty, goal. |
 | GET /plans, POST /plans | Список своих планов и создание плана вместе с упражнениями и подходами. |
 | GET, PUT, DELETE /plans/:id | Чтение, полная замена или удаление своего плана. |
@@ -35,6 +37,8 @@ psql -d fitness_tracker_dev -v ON_ERROR_STOP=1 -f backend/migrations/001_initial
 | GET, PUT, DELETE /workouts/:id | Чтение, полная замена или удаление своей тренировки. Для завершения передать status равный completed и минимум один записанный подход. |
 | GET /exercises/:id/history | Свои завершённые подходы с датой, повторениями и весом. |
 | GET /analytics/summary, GET /analytics/exercises/:id | Сводка за период и динамика выбранного упражнения по датам. |
+
+До первого успешного сохранения профиля персональные маршруты журнала, включая изменение целей отдельно от профиля, возвращают 403. Вход, выход, чтение и сохранение профиля и публичный каталог доступны.
 
 Пример тела POST /workouts (exercise_id должен существовать в каталоге). Порядок элементов массива задаёт position.
 

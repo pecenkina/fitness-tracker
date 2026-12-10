@@ -8,13 +8,28 @@ test('Journal in Chromium',async t => {
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   t.after(() => browser.close());
 
-  async function register(page,email) {
+  async function register(page,email,complete=true) {
     await page.getByRole('button',{name:'Создать аккаунт'}).click();
     await page.getByLabel('Электронная почта').fill(email);
     await page.getByLabel('Пароль',{exact:true}).fill('Browser fixture 42');
     await page.getByLabel(/Запомнить/).check();
     await page.getByRole('button',{name:'Зарегистрироваться'}).click();
     await page.getByRole('heading',{name:email}).waitFor();
+    if (complete) {
+      await fillProfile(page);
+      await page.getByRole('button',{name:'Сохранить изменения'}).click();
+      await page.getByRole('heading',{name:'Обзор',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Профиль',exact:true}).click();
+    }
+  }
+  async function fillProfile(page) {
+    await page.getByLabel('Имя',{exact:true}).fill('Алексей');
+    await page.getByLabel('Вес, кг',{exact:true}).fill('75');
+    await page.getByLabel('Рост, см',{exact:true}).fill('180');
+    await page.getByLabel('Дата рождения').fill('1999-03-14');
+    await page.getByRole('combobox',{name:/^Пол/}).selectOption('Мужской');
+    await page.getByLabel('Ноги',{exact:true}).check();
+    await page.getByLabel('Спина',{exact:true}).check();
   }
   async function pageFor(t) {
     const page = await browser.newPage();
@@ -23,6 +38,32 @@ test('Journal in Chromium',async t => {
     await page.goto(origin);
     return page;
   }
+  await t.test('Required setup survives reload; saved profile stays editable',async t => {
+    const page = await pageFor(t);
+    await register(page,'onboarding@example.test',false);
+    await page.reload();
+    await page.getByLabel('Имя',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('navigation').count(),0);
+    await fillProfile(page);
+    const save = page.getByRole('button',{name:'Сохранить изменения'});
+    await page.getByLabel('Ноги',{exact:true}).uncheck();
+    await page.getByLabel('Спина',{exact:true}).uncheck();
+    await save.click();
+    await page.getByRole('alert').getByText(/хотя бы одну/).waitFor();
+    await page.getByLabel('Ноги',{exact:true}).check();
+    await page.getByLabel('Спина',{exact:true}).check();
+    await save.click();
+    await page.getByRole('heading',{name:'Обзор',exact:true}).waitFor();
+    await page.reload();
+    await page.getByRole('heading',{name:'Обзор',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Профиль',exact:true}).click();
+    assert.equal(await page.getByLabel('Ноги',{exact:true}).isChecked(),true);
+    assert.equal(await page.getByLabel('Спина',{exact:true}).isChecked(),true);
+    await page.getByLabel('Имя',{exact:true}).fill('Александр');
+    await save.click();
+    await page.getByRole('heading',{name:'Александр',exact:true}).waitFor();
+  });
+
   await t.test('Reload, switch remembered accounts, logout',async t => {
     const page = await pageFor(t);
     const button = name => page.getByRole('button',{name,exact:true});

@@ -182,6 +182,14 @@ export function customExercises(db) {
   return router;
 }
 
+async function validatedGoals(db,values) {
+  if (!Array.isArray(values) || !values.length ||
+      values.some(v=>typeof v!=='string' || !v || v.includes(',')) || values.join(',').length>120) return null;
+  const unique = [...new Set(values)];
+  const valid = await db.query('SELECT DISTINCT body_region FROM muscle_groups WHERE body_region=ANY($1::text[])',[unique]);
+  return valid.rowCount===unique.length ? unique.join(',') : null;
+}
+
 export function localProfile(db) {
   const router=express.Router();
   router.get('/',async (req,res)=>{
@@ -190,22 +198,27 @@ export function localProfile(db) {
     res.json(result.rows[0] ?? {});
   });
   router.put('/goals',express.json(),async (req,res)=>{
-    const values=req.body?.goals;
-    if (!Array.isArray(values) || !values.length || values.some(v=>typeof v!=='string' || !v || v.includes(',')) ||
-        values.join(',').length>120) return res.status(400).json({error:'Выберите группы мышц.'});
-    const valid=await db.query('SELECT DISTINCT body_region FROM muscle_groups WHERE body_region=ANY($1::text[])',[values]);
-    if(valid.rowCount!==new Set(values).size) return res.status(400).json({error:'Неизвестная группа мышц.'});
-    await db.query('UPDATE users SET goal=$2 WHERE id=$1',[req.account.id,[...new Set(values)].join(',')]);
+    if (!req.account.profile_complete) return res.status(403).json({error:'Сначала заполните профиль.'});
+    const goals = await validatedGoals(db,req.body?.goals);
+    if (!goals) return res.status(400).json({error:'Выберите группы мышц из списка.'});
+    await db.query('UPDATE users SET goal=$2 WHERE id=$1',[req.account.id,goals]);
     res.sendStatus(204);
   });
   router.put('/',express.json(),async (req,res)=>{
     const {display_name,weight_kg,height_cm,birth_date,gender,goal}=req.body ?? {};
-    if ([display_name,gender,goal,birth_date].some(v=>typeof v!=='string' || v.length>120) ||
-      [weight_kg,height_cm].some(v=>v!==null && !(typeof v==='number' && v>0 && v<1000)) ||
-      (birth_date && !/^\d{4}-\d{2}-\d{2}$/.test(birth_date))) return res.status(400).json({error:'Проверьте поля профиля.'});
+    if (typeof display_name!=='string' || !display_name.trim() || display_name.length>120 ||
+        !['Мужской','Женский'].includes(gender) ||
+        [weight_kg,height_cm].some(v=>typeof v!=='number' || v<0.01 || v>999.99 || Number(v.toFixed(2))!==v) ||
+        typeof birth_date!=='string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(birth_date) ||
+        birth_date>new Date().toISOString().slice(0,10)) {
+      return res.status(400).json({error:'Укажите имя, вес, рост, дату рождения и пол.'});
+    }
+    const goals = await validatedGoals(db,typeof goal==='string' ? goal.split(',') : null);
+    if (!goals) return res.status(400).json({error:'Выберите хотя бы одну целевую группу мышц из списка.'});
     try {
-      await db.query(`UPDATE users SET display_name=$2,weight_kg=$3,height_cm=$4,birth_date=$5,gender=$6,goal=$7 WHERE id=$1`,
-        [req.account.id,display_name.trim(),weight_kg,height_cm,birth_date||null,gender,goal]);
+      await db.query(`UPDATE users SET display_name=$2,weight_kg=$3,height_cm=$4,birth_date=$5,gender=$6,goal=$7,
+        profile_complete=true WHERE id=$1`,
+        [req.account.id,display_name.trim(),weight_kg,height_cm,birth_date,gender,goals]);
       res.sendStatus(204);
     } catch(error) {
       if(error.code==='22008') return res.status(400).json({error:'Проверьте дату рождения.'});

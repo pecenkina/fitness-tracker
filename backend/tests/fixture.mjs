@@ -23,7 +23,7 @@ export async function server(t, databaseUrl) {
   throw Error('Backend stopped before listening');
 }
 
-export async function journal(t) {
+export async function journal(t, beforeMigration) {
   if (!process.env.TEST_DATABASE_URL) throw Error('Set TEST_DATABASE_URL to a PostgreSQL test server (CREATEDB required)');
   const url = new URL(process.env.TEST_DATABASE_URL);
   const admin = new pg.Client({connectionString:url.href});
@@ -37,6 +37,7 @@ export async function journal(t) {
     await db.connect();
     const dir = new URL('../migrations/', import.meta.url);
     for (const file of (await readdir(dir)).filter(f => f.endsWith('.sql')).sort()) {
+      if (beforeMigration) await beforeMigration(db,file);
       await db.query(await readFile(new URL(file, dir), 'utf8'));
     }
     const origin = await server(t,url.href);

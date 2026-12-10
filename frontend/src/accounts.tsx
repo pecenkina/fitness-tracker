@@ -5,9 +5,8 @@ type Remembered=Pick<Account,'id'|'email'>;
 function remembered():Remembered[]{
   try{return JSON.parse(localStorage.getItem('forma.rememberedAccounts') || '[]')}catch{return []}
 }
-export function Accounts({children}:{children:(user:Account,choose:(forget?:boolean)=>void,registered:boolean)=>ReactNode}){
+export function Accounts({children}:{children:(user:Account,choose:(forget?:boolean)=>void)=>ReactNode}){
   const [user,setUser]=useState<Account>();
-  const [registered,setRegistered]=useState(false);
   const [list,setList]=useState(remembered);
   const [mode,setMode]=useState<'login'|'register'>('login');
   const [email,setEmail]=useState('');
@@ -19,8 +18,7 @@ export function Accounts({children}:{children:(user:Account,choose:(forget?:bool
   const [code,setCode]=useState('');
   const [sent,setSent]=useState(false);
   useEffect(()=>{api('/api/auth/settings').then(r=>r.json()).then(s=>{setMail(s.mailEnabled);setRegistrationOpen(s.registrationOpen)}).catch(()=>setError('Не удалось получить настройки входа.'))},[]);
-  function activate(account:Account, afterRegistration=false){
-    setRegistered(afterRegistration);
+  function activate(account:Account){
     sessionStorage.setItem('forma.active',String(account.id));
     const next=remembered().filter(x=>x.id!==account.id);
     if(account.remembered)next.unshift({id:account.id,email:account.email});
@@ -57,11 +55,11 @@ export function Accounts({children}:{children:(user:Account,choose:(forget?:bool
     try{
       const res=await api('/api/auth/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,code,remember})});
       const data=await res.json();if(!res.ok) throw Error(data.error);
-      activate(data,mode==='register');
+      activate(data);
     }catch(err){setError(err instanceof Error?err.message:'Ошибка входа')}
     finally{setBusy(false)}
   }
-  if(user) return children(user,choose,registered);
+  if(user) return children(user,choose);
   return <main className="account-page"><section className="card"><b className="brand"><i/>FORMA</b><h1>{mode==='register'?'Регистрация':'Вход'}</h1>
     {location.hash.startsWith('#share=') && <p>Войдите в аккаунт, в который хотите добавить тренировку.</p>}
     {list.length>0 && <div><h3>Аккаунты на устройстве</h3>{list.map(a=><button key={a.id} disabled={busy} onClick={()=>resume(String(a.id))}>{a.email}</button>)}</div>}

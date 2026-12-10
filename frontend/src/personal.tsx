@@ -12,6 +12,7 @@ export function Profile({data,regions,goals,onSave}:{data:ProfileData;regions:st
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();const form=new FormData(event.currentTarget);
     const values:Record<string,FormDataEntryValue>={...Object.fromEntries(form),goal:form.getAll('goal').join(',')};
+    if (!form.getAll('goal').length) {setError('Выберите хотя бы одну целевую группу мышц.');return}
     const profile={...values,weight_kg:values.weight_kg?Number(values.weight_kg):null,height_cm:values.height_cm?Number(values.height_cm):null};
     setBusy(true);setError('');
     try{const res=await api('/api/local/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(profile)});
@@ -21,11 +22,11 @@ export function Profile({data,regions,goals,onSave}:{data:ProfileData;regions:st
   }
   return <form onSubmit={submit}><div className="card line"><h2>{data.display_name||'Мой профиль'}</h2><button className="primary" disabled={busy}>Сохранить изменения</button></div>
     <div className="entry-layout"><section className="card"><h2>Личные данные</h2><div className="personal-fields">
-    <label>Имя<input name="display_name" maxLength={120} defaultValue={data.display_name??''}/></label>
-    <label>Вес, кг<input name="weight_kg" type="number" min=".01" max="999.99" step=".01" defaultValue={data.weight_kg??''}/></label>
-    <label>Рост, см<input name="height_cm" type="number" min=".01" max="999.99" step=".01" defaultValue={data.height_cm??''}/></label>
-    <label>Дата рождения<input name="birth_date" type="date" defaultValue={data.birth_date??''}/></label>
-    <label>Пол<select name="gender" defaultValue={data.gender??''}><option value="">Не указано</option><option>Женский</option><option>Мужской</option></select></label>
+    <label>Имя<input name="display_name" required maxLength={120} defaultValue={data.display_name??''}/></label>
+    <label>Вес, кг<input name="weight_kg" required type="number" min=".01" max="999.99" step=".01" defaultValue={data.weight_kg??''}/></label>
+    <label>Рост, см<input name="height_cm" required type="number" min=".01" max="999.99" step=".01" defaultValue={data.height_cm??''}/></label>
+    <label>Дата рождения<input name="birth_date" required type="date" defaultValue={data.birth_date??''}/></label>
+    <label>Пол<select name="gender" required defaultValue={data.gender??''}><option value="">Не указано</option><option>Женский</option><option>Мужской</option></select></label>
     <GoalFields regions={regions} goals={goals}/></div></section>
     <section className="card"><h2>Фитнес-сервисы</h2><h3>Подключение браслета</h3><p>Не подключено</p><p>Все тренировки доступны вручную.</p></section></div>
     {error && <p role="alert">{error}</p>}</form>;
