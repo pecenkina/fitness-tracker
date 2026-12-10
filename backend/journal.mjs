@@ -170,8 +170,13 @@ export function customExercises(db) {
     if (typeof name!=='string' || !name.trim() || name.length>120 ||
       [description,equipment,muscle].some(v=>typeof v!=='string' || v.length>500) ||
       !['beginner','intermediate','advanced'].includes(difficulty)) return res.status(400).json({error:'Проверьте поля упражнения.'});
-    await db.query(`INSERT INTO exercise_submissions(author_id,name,description,equipment,muscle,difficulty)
+    try {
+      await db.query(`INSERT INTO exercise_submissions(author_id,name,description,equipment,muscle,difficulty)
       VALUES ($1,$2,$3,$4,$5,$6)`,[req.account.id,name.trim(),description.trim(),equipment.trim(),muscle,difficulty]);
+    } catch(error) {
+      if(error.code==='P0001' && error.message==='pending_limit')return res.status(429).json({error:'Дождитесь проверки заявок. Максимум 10 в очереди.'});
+      throw error;
+    }
     res.status(202).json({status:'pending'});
   });
   return router;

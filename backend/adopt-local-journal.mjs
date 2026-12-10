@@ -1,13 +1,14 @@
-// Run once, with the same database connection settings as the journal server.
+// Run once as the database owner, with the verified email and profile ID.
 import pg from 'pg';
 const email=process.argv[2]?.trim().toLowerCase();
-if(!email) throw Error('Укажите email зарегистрированного владельца прежнего журнала.');
+const ownerId=process.argv[3];
+if(!email || !/^[1-9]\d*$/.test(ownerId)) throw Error('Укажите email и ID подтверждённого владельца прежнего журнала.');
 const client=new pg.Client({connectionString:process.env.DATABASE_URL});
 await client.connect();
 try {
   await client.query('BEGIN');
   const legacy=(await client.query("SELECT * FROM users WHERE email='journal-demo@fitness.invalid' AND password_hash='!local-journal-demo' FOR UPDATE")).rows[0];
-  const owner=(await client.query('SELECT id FROM users WHERE lower(email)=$1 FOR UPDATE',[email])).rows[0];
+  const owner=(await client.query('SELECT id FROM users WHERE lower(email)=$1 AND id=$2 AND email_verified FOR UPDATE',[email,ownerId])).rows[0];
   if(!legacy || !owner || owner.id===legacy.id) throw Error('Проверьте наличие старого журнала и зарегистрированного получателя.');
   await client.query('UPDATE workouts SET user_id=$1 WHERE user_id=$2',[owner.id,legacy.id]);
   await client.query('UPDATE plans SET user_id=$1 WHERE user_id=$2',[owner.id,legacy.id]);

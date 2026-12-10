@@ -8,7 +8,7 @@ import {Catalog} from './catalog';
 import {usesCounterweight, describeWeight} from './load';
 import {Overview} from './overview';
 import './style.css';
-import {Accounts,Moderation} from './accounts';
+import {Accounts,Moderation,VerifyEmail} from './accounts';
 import {api,type Account} from './session';
 
 export type Exercise = {source?:string; id: number; name: string; description: string; regions:string[]; goals?:string[]; equipment: string[]; difficulty: 'beginner'|'intermediate'|'advanced'; muscles: string[]};
@@ -192,6 +192,10 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
     void importLink();window.addEventListener('hashchange',importLink);
     return ()=>{active=false;window.removeEventListener('hashchange',importLink)};
   },[welcome]);
+  async function revokeShare(id:number){
+    try{await request(journal+'/'+id+'/share',{method:'DELETE'});setShareUrl('');setNotice('Ссылка отключена. Уже добавленные копии сохранены.')}
+    catch(e){setNotice(message(e))}
+  }
   async function share(id:number){
     try{
       const {token}=await request<{token:string}>(journal+'/'+id+'/share',{method:'POST'});
@@ -255,9 +259,9 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
       <><div className="line hero"><div><h1>{page==='profile'?'Профиль':page==='recommendations'?'Рекомендации':page==='plans' ? 'Мои планы' : page==='catalog' ? 'Каталог упражнений' : page==='overview' ? 'Обзор' : 'Журнал тренировок'}</h1>
       <p>{page==='profile' && welcome?'Заполни профиль и выбери целевые группы мышц для первых рекомендаций.':page==='profile'?'Личные параметры, цели и настройки аккаунта':page==='recommendations'?'Упражнения, подходящие под твою цель':page==='plans' ? 'Шаблоны, по которым удобно начинать тренировку' : page==='catalog' ? 'Найди упражнения по мышцам, сложности и оборудованию' : page==='overview' ? 'Аналитика тренировок и твой прогресс' : 'История занятий, достижения и подробности'}</p></div>
       </div>{(page==='overview' || page==='history') && <div className="entry-toolbar"><h2>{page==='overview'?(period==='month'?'Статистика за месяц':period==='7'?'Статистика за неделю':'Статистика за '+(period==='30'?'30 дней':'год')):'История занятий'}</h2>{page==='overview' && <div className="period">{[['7','7 дней'],['30','30 дней'],['year','Год']].map(([id,label])=><button key={id} aria-pressed={period===id} onClick={()=>setPeriod(period===id?'month':id)}>{label}</button>)}</div>}<button className="primary" disabled={loading || !!error || !catalog.length} onClick={() => edit()}>+ Добавить тренировку</button></div>}
-      {page==='profile' && <section className="card"><h2>{user.email}</h2><button onClick={()=>choose()}>Сменить аккаунт</button> <button onClick={async()=>{try{await request('/api/auth/logout',{method:'POST'});choose(true)}catch(e){setNotice(message(e))}}}>Выйти</button></section>}
+      {page==='profile' && <section className="card"><h2>{user.email}</h2><p>ID аккаунта: {user.id}</p><VerifyEmail user={user}/><button onClick={async()=>{try{if(!user.remembered)await request('/api/auth/logout',{method:'POST'});choose(!user.remembered)}catch(e){setNotice(message(e))}}}>Сменить аккаунт</button> <button onClick={async()=>{try{await request('/api/auth/logout',{method:'POST'});choose(true)}catch(e){setNotice(message(e))}}}>Выйти</button></section>}
       {page==='catalog' && user.moderator && <Moderation refresh={()=>reload(n=>n+1)}/>}
-      {shareUrl && <label>Ссылка на тренировку<input readOnly value={shareUrl} onFocus={e=>e.target.select()}/></label>}
+      {shareUrl && <label>Ссылка на тренировку (действует до 7 дней)<input readOnly value={shareUrl} onFocus={e=>e.target.select()}/></label>}
       {notice && <p role="status">{notice}</p>}
       {loading ? <p>Загружаем журнал…</p> : error ? <p role="alert">{error} <button onClick={() => reload(n => n+1)}>Повторить</button></p> :
         <>{!catalog.length && <p>Каталог пуст. Для локального показа загрузите упражнения миграцией 002_catalog_ru.sql.</p>}
@@ -286,7 +290,7 @@ function App({user,choose,registered}:{user:Account;registered:boolean;choose:(f
           <strong>{w.name}</strong><span>Упражнений: {w.exercises.length}{w.duration_minutes && ' · '+w.duration_minutes+' мин'}</span></summary>
           {w.exercises.map((m,i) => <section key={i} className="record"><h3>{m.name}</h3><ol>{m.sets.map((s,j) =>
             <li key={j}>{(s.completed ?? m.completed)===false?'Пропущен':'Выполнен'} · {s.reps} повт. · {describeWeight(s.weight_kg,catalog.find(e=>e.id===m.exercise_id))}</li>)}</ol></section>)}
-        <div className="record-actions"><button onClick={()=>share(w.id)}>Поделиться тренировкой</button><button disabled={busy} onClick={()=>savePlan(w)}>Сохранить как план</button><button disabled={busy} onClick={() => edit(w)}>Изменить</button>
+        <div className="record-actions"><button onClick={()=>share(w.id)}>Поделиться тренировкой</button><button onClick={()=>revokeShare(w.id)}>Отключить ссылку</button><button disabled={busy} onClick={()=>savePlan(w)}>Сохранить как план</button><button disabled={busy} onClick={() => edit(w)}>Изменить</button>
           <button disabled={busy} className="danger" onClick={() => remove(w)}>Удалить</button></div>
         </details>)}</>}</>}</>}
   </main></div>;

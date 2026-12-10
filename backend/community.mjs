@@ -5,11 +5,14 @@ export function community(db){
   const router=express.Router();
   router.get('/moderation',async(req,res)=>{
     if(!req.account.moderator) return res.sendStatus(403);
-    const rows=await db.query("SELECT id,name,description,equipment,muscle,difficulty FROM exercise_submissions WHERE status='pending' ORDER BY id");
-    res.json(rows.rows);
+    const after=Number(req.query.after ?? 0);
+    if(!Number.isSafeInteger(after) || after<0)return res.sendStatus(400);
+    const rows=await db.query("SELECT id,name,description,equipment,muscle,difficulty FROM exercise_submissions WHERE status='pending' AND id>$1 ORDER BY id LIMIT 26",[after]);
+    res.json({items:rows.rows.slice(0,25),more:rows.rowCount>25});
   });
   router.post('/moderation/:id/:decision',async(req,res)=>{
     if(!req.account.moderator) return res.sendStatus(403);
+    if(!req.account.recent)return res.status(428).json({error:'Подтвердите пароль модератора.'});
     const {id,decision}=req.params;
     if(!/^\d{1,9}$/.test(id) || !['approve','reject'].includes(decision)) return res.sendStatus(400);
     const client=await db.connect();
@@ -36,14 +39,22 @@ export function community(db){
   router.post('/workouts/:id/share',async(req,res)=>{
     const result=await db.query(`INSERT INTO workout_shares(token,workout_id)
       SELECT $1,id FROM workouts WHERE id::text=$2 AND user_id=$3 AND status='completed'
-      ON CONFLICT(workout_id) DO UPDATE SET workout_id=excluded.workout_id RETURNING token`,
+      ON CONFLICT(workout_id) DO UPDATE SET
+        token=CASE WHEN workout_shares.expires_at<=now() THEN excluded.token ELSE workout_shares.token END,
+        expires_at=CASE WHEN workout_shares.expires_at<=now() THEN excluded.expires_at ELSE workout_shares.expires_at END
+      RETURNING token`,
       [randomUUID(),req.params.id,req.account.id]);
     if(!result.rowCount) return res.status(404).json({error:'Тренировка не найдена.'});
     res.json(result.rows[0]);
   });
+  router.delete('/workouts/:id/share',async(req,res)=>{
+    await db.query(`DELETE FROM workout_shares s USING workouts w WHERE s.workout_id=w.id AND w.id::text=$1 AND w.user_id=$2`,
+      [req.params.id,req.account.id]);
+    res.sendStatus(204);
+  });
   router.post('/shares/:token/import',async(req,res)=>{
     const result=await db.query(`WITH source AS (
-      SELECT w.*,s.token FROM workout_shares s JOIN workouts w ON w.id=s.workout_id WHERE s.token::text=$1
+      SELECT w.*,s.token FROM workout_shares s JOIN workouts w ON w.id=s.workout_id WHERE s.token::text=$1 AND s.expires_at>now() AND w.status='completed'
     ), receipt AS (
       INSERT INTO workout_imports SELECT token,$2 FROM source WHERE user_id<>$2 ON CONFLICT DO NOTHING RETURNING token
     ), copy AS (

@@ -5,12 +5,19 @@ import {localJournal, localPlans, customExercises, localProfile} from './journal
 import {localizeExercise} from './catalog/exercisedb-ru.mjs';
 
 import {accounts,requireAccount} from './accounts.mjs';
+import {protectJournal,publicOrigin} from './security.mjs';
 import {community} from './community.mjs';
 
 const db = new pg.Pool({connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 4000});
 db.on('error', error => console.error('PostgreSQL:', error.message));
 const app = express();
+const host=process.env.HOST || '127.0.0.1';
 if (process.argv.includes('--local-journal')) {
+  protectJournal(app,host);
+  if(publicOrigin){
+    const {rows}=await db.query("SELECT has_column_privilege(current_user,'users','moderator','UPDATE') AS excessive");
+    if(rows[0].excessive)throw Error('Для сетевого запуска используйте роль приложения без права назначения модераторов.');
+  }
   app.use('/api/auth',accounts(db));
   app.use('/api/local',requireAccount(db),community(db));
   app.use('/api/local/workouts', localJournal(db));
@@ -87,5 +94,4 @@ app.use((error, req, res, next) => {
 });
 
 const port = Number(process.env.PORT ?? 3000);
-const host=process.env.HOST || '127.0.0.1';
 app.listen(port, host, () => console.log('Fitness API: http://' + host + ':' + port));
