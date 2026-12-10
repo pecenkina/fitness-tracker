@@ -94,4 +94,4 @@ app.use((error, req, res, next) => {
 });
 
 const port = Number(process.env.PORT ?? 3000);
-app.listen(port, host, () => console.log('Fitness API: http://' + host + ':' + port));
+const server = app.listen(port, host, () => console.log('Fitness API: http://' + host + ':' + server.address().port));

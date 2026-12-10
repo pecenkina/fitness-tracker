@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+import {journal} from './fixture.mjs';
+
+test('Journal in Chromium',async t => {
+  const {db,origin} = await journal(t);
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  t.after(() => browser.close());
+
+  async function register(page,email) {
+    await page.getByRole('button',{name:'Создать аккаунт'}).click();
+    await page.getByLabel('Электронная почта').fill(email);
+    await page.getByLabel('Пароль',{exact:true}).fill('Browser fixture 42');
+    await page.getByLabel(/Запомнить/).check();
+    await page.getByRole('button',{name:'Зарегистрироваться'}).click();
+    await page.getByRole('heading',{name:email}).waitFor();
+  }
+  async function pageFor(t) {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    page.setDefaultTimeout(5000);
+    await page.goto(origin);
+    return page;
+  }
+  await t.test('Reload, switch remembered accounts, logout',async t => {
+    const page = await pageFor(t);
+    const button = name => page.getByRole('button',{name,exact:true});
+    await register(page,'first@example.test');
+    await page.reload();
+    await button('Профиль').click();
+    await page.getByRole('heading',{name:'first@example.test'}).waitFor();
+    await button('Сменить аккаунт').click();
+    await register(page,'second@example.test');
+    await button('Сменить аккаунт').click();
+    await button('first@example.test').click();
+    await button('Профиль').click();
+    await page.getByRole('heading',{name:'first@example.test'}).waitFor();
+    await button('Выйти').click();
+    await button('second@example.test').waitFor();
+    assert.equal(await button('first@example.test').count(),0);
+  });
+
+  await t.test('Editor, completed volume and starting an independent workout from a plan',async t => {
+    const page = await pageFor(t);
+    const button = name => page.getByRole('button',{name,exact:true});
+    await register(page,'athlete@example.test');
+    await button('Обзор').click();
+    await button('+ Добавить тренировку').click();
+    await page.getByLabel('Название',{exact:true}).fill('Контроль объёма');
+    const picker = page.getByRole('combobox');
+    await picker.fill('Жим штанги лёжа');
+    await page.getByRole('option',{name:'Жим штанги лёжа',exact:true}).click();
+    await page.getByLabel('Вес, кг — подход 1').fill('20');
+    await page.getByLabel('Повторы — подход 1').fill('8');
+    await button('+ Подход').click();
+    await page.getByLabel('Вес, кг — подход 2').fill('30');
+    await page.getByLabel('Повторы — подход 2').fill('7');
+    await button('+ Подход').click();
+    assert.equal(await page.getByLabel('Вес, кг — подход 3').inputValue(),'30');
+    assert.equal(await page.getByLabel('Повторы — подход 3').inputValue(),'7');
+    await page.getByLabel('Выполнен подход 1').check();
+    assert.equal(await page.getByLabel('Выполнен подход 2').isChecked(),false);
+    await button('Отметить все подходы выполненными').click();
+    assert.equal(await page.locator('.set :checked').count(),3);
+    await page.getByLabel('Выполнен подход 3').uncheck();
+    await button('+ Упражнение').click();
+    const secondName = await picker.last().inputValue();
+    await button('↑ Выше').last().click();
+    assert.equal(await picker.first().inputValue(),secondName);
+    await page.getByLabel('Также сохранить как план').check();
+    await button('Завершить и сохранить').click();
+    await page.getByRole('heading',{name:'Журнал тренировок',exact:true}).waitFor();
+    await button('Поделиться тренировкой').click();
+    const link = await page.getByLabel(/Ссылка на тренировку/).inputValue();
+    assert.equal(new URL(link).origin,origin);
+    const recipient = await pageFor(t);
+    await register(recipient,'recipient@example.test');
+    await recipient.reload();
+    await recipient.getByRole('heading',{name:'Обзор',exact:true}).waitFor();
+    for (const notice of ['Тренировка добавлена в календарь.','Эту тренировку вы уже добавляли.']) {
+      await recipient.goto(link);
+      await recipient.getByText(notice,{exact:true}).waitFor();
+    }
+    await button('Обзор').click();
+    const volume = page.locator('.tile').filter({hasText:'Общий объём'});
+    await volume.getByText('370 кг',{exact:true}).waitFor();
+    await button('Мои планы').click();
+    await button('Начать тренировку').click();
+    assert.equal(await picker.first().inputValue(),secondName);
+    assert.equal(await page.locator('.set :checked').count(),0);
+    await page.getByLabel('Название',{exact:true}).fill('Из плана');
+    await button('Отметить все подходы выполненными').click();
+    await button('Завершить и сохранить').click();
+    await page.getByRole('heading',{name:'Журнал тренировок',exact:true}).waitFor();
+    await button('Мои планы').click();
+    await page.getByRole('heading',{name:'Контроль объёма'}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Из плана'}).count(),0);
+  });
+
+  await t.test('Catalog labels published custom exercises',async t => {
+    await db.query("INSERT INTO exercises(name,difficulty,source,source_key) VALUES('Тест каталога','beginner','custom','browser-fixture')");
+    const page = await pageFor(t);
+    await register(page,'reader@example.test');
+    await page.getByRole('button',{name:'Упражнения',exact:true}).click();
+    const card = page.getByRole('article').filter({has:page.getByRole('heading',{name:'Тест каталога'})});
+    await card.getByText('Пользовательское',{exact:true}).waitFor();
+    const builtIn = page.getByRole('article').filter({has:page.getByRole('heading',{name:'Жим штанги лёжа',exact:true})});
+    await builtIn.waitFor();
+    assert.equal(await builtIn.getByText('Пользовательское').count(),0);
+  });
+});
