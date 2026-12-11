@@ -6,6 +6,7 @@ import {CustomExercise} from './custom';
 import {ExercisePicker} from './exercise-picker';
 import {Catalog} from './catalog';
 import {usesCounterweight, describeWeight} from './load';
+import {Wearables,DailyActivity} from './wearables';
 import {Overview} from './overview';
 import './style.css';
 import {AccountSettings} from './account-settings';
@@ -144,7 +145,7 @@ function App({user,choose,updateAccount}:{user:Account;updateAccount:(account:Ac
   const [history,setHistory] = useState<Workout[]>([]);
   const [editor,setEditor] = useState(false);
   const [welcome,setWelcome]=useState(!user.profile_complete);
-  const [page,setPage] = useState<'overview'|'history'|'catalog'|'plans'|'profile'|'recommendations'>(!user.profile_complete?'profile':'overview');
+  const [page,setPage] = useState<'overview'|'history'|'catalog'|'plans'|'profile'|'recommendations'>(!user.profile_complete || /^#wearables=(connected|error)$/.test(location.hash)?'profile':'overview');
   const [period,setPeriod]=useState('month');
   const [from,setFrom]=useState(()=>today().slice(0,7)+'-01');
   const [to,setTo]=useState(today);
@@ -284,6 +285,7 @@ function App({user,choose,updateAccount}:{user:Account;updateAccount:(account:Ac
           <label>По<input aria-label="Конец периода" type="date" value={to} min={from} onChange={e=>setTo(e.target.value)}/></label></>}
       </div>}<button className="primary" disabled={loading || !!error || !catalog.length} onClick={() => edit()}>+ Добавить тренировку</button></div>}
       {page==='profile' && <section className="card"><h2>{user.email}</h2><p>ID аккаунта: {user.id}</p><VerifyEmail user={user}/><AccountSettings user={user} onSave={updateAccount}/><button onClick={async()=>{try{if(!user.remembered)await request('/api/auth/logout',{method:'POST'});choose(!user.remembered)}catch(e){setNotice(message(e))}}}>Сменить аккаунт</button> <button onClick={async()=>{try{await request('/api/auth/logout',{method:'POST'});choose(true)}catch(e){setNotice(message(e))}}}>Выйти</button></section>}
+      {page==='profile' && !welcome && <Wearables/>}
       {page==='catalog' && user.moderator && <Moderation refresh={()=>reload(n=>n+1)}/>}
       {shareUrl && <label>Ссылка на тренировку (действует до 7 дней)<input readOnly value={shareUrl} onFocus={e=>e.target.select()}/></label>}
       {notice && <p role="status">{notice}</p>}
@@ -302,8 +304,8 @@ function App({user,choose,updateAccount}:{user:Account;updateAccount:(account:Ac
              <button onClick={()=>edit(undefined,plan,'plan')}>Изменить план</button>
              <button className="danger" disabled={busy} onClick={()=>deletePlan(plan)}>Удалить план</button></div></section>)}</section><Calendar canSchedule={catalog.length>0} day={day} select={setDay} entries={schedule} plans={plans} onStart={row=>edit(row)} onCancel={remove}
           onSchedule={id=>edit(undefined,plans.find(p=>p.id===id),'schedule')}/></div> :
-           page==='catalog' ? <><CustomExercise catalog={catalog}/><Catalog items={catalog} selected={selected} onSelect={setSelected} onStart={()=>edit()}/></> : page==='overview' ? <Overview from={from} to={to} history={history} month={today().slice(0,7)}
-          openJournal={id => {setSaved(id);setQuery('');setDateFilter('');navigate('history')}}/> : <><div className="card history-filter"><h2>Все тренировки</h2><input aria-label="Поиск по названию тренировки" type="search" placeholder="Поиск по названию" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+           page==='catalog' ? <><CustomExercise catalog={catalog}/><Catalog items={catalog} selected={selected} onSelect={setSelected} onStart={()=>edit()}/></> : page==='overview' ? <><DailyActivity from={from} to={to}/><Overview from={from} to={to} history={history} month={today().slice(0,7)}
+          openJournal={id => {setSaved(id);setQuery('');setDateFilter('');navigate('history')}}/></> : <><div className="card history-filter"><h2>Все тренировки</h2><input aria-label="Поиск по названию тренировки" type="search" placeholder="Поиск по названию" value={query} onChange={e=>setQuery(e.target.value)}/></div>
         <section className="card"><div className="line"><h2>{weekStart.toLocaleDateString('ru-RU',{month:'long',year:'numeric'})}</h2><div><button onClick={()=>shiftWeek(-1)} aria-label="Предыдущая неделя">‹</button> <button onClick={()=>shiftWeek(1)} aria-label="Следующая неделя">›</button></div></div>
         <div className="week-strip">{Array.from({length:7},(_,i)=>{const d=new Date(weekStart);d.setDate(d.getDate()+i);const key=d.toLocaleDateString('sv-SE');return <button key={key} aria-pressed={key===dateFilter} onClick={()=>setDateFilter(dateFilter===key?'':key)}><small>{d.toLocaleDateString('ru-RU',{weekday:'short'})}</small><b>{d.getDate()}</b></button>})}</div></section>
         <div className="line"><h2>Последние записи</h2><span>Найдено: {filteredHistory.length}</span></div>

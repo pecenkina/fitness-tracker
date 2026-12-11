@@ -5,11 +5,11 @@ import {readdir, readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 
-export async function server(t, databaseUrl, onStderr) {
+export async function server(t, databaseUrl, onStderr, extraEnv = {}) {
   const child = spawn(process.execPath, ['server.mjs', '--local-journal'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)),
     env: {...process.env, HOST:'127.0.0.1', PORT:'0', DATABASE_URL:databaseUrl,
-      PUBLIC_ORIGIN:'', SMTP_URL:'', MAIL_FROM:'', COOKIE_SECURE:'false'},
+      PUBLIC_ORIGIN:'', SMTP_URL:'', MAIL_FROM:'', COOKIE_SECURE:'false', WEARABLES_KEY:'', POLAR_CLIENT_ID:'', POLAR_CLIENT_SECRET:'', PUBLIC_URL:'', ...extraEnv},
     stdio:['ignore', 'pipe', onStderr ? 'pipe' : 'inherit']
   });
   if (onStderr) child.stderr.on('data',onStderr);
@@ -24,7 +24,7 @@ export async function server(t, databaseUrl, onStderr) {
   throw Error('Backend stopped before listening');
 }
 
-export async function journal(t, beforeMigration) {
+export async function journal(t, beforeMigration, extraEnv) {
   if (!process.env.TEST_DATABASE_URL) throw Error('Set TEST_DATABASE_URL to a PostgreSQL test server (CREATEDB required)');
   const url = new URL(process.env.TEST_DATABASE_URL);
   const admin = new pg.Client({connectionString:url.href});
@@ -41,8 +41,8 @@ export async function journal(t, beforeMigration) {
       if (beforeMigration) await beforeMigration(db,file);
       await db.query(await readFile(new URL(file, dir), 'utf8'));
     }
-    const origin = await server(t,url.href);
-    return {db, origin};
+    const origin = await server(t,url.href,undefined,extraEnv);
+    return {db, origin, databaseUrl:url.href};
   } finally {
     // Register after the server teardown so its pool is closed before DROP DATABASE.
     t.after(async () => {

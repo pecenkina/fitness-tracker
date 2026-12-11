@@ -6,6 +6,7 @@ import {localizeExercise} from './catalog/exercisedb-ru.mjs';
 
 import {accounts,requireAccount} from './accounts.mjs';
 import {protectJournal,publicOrigin} from './security.mjs';
+import {wearables,wearableCallback} from './wearables.mjs';
 import {analytics} from './analytics.mjs';
 import {community} from './community.mjs';
 
@@ -27,11 +28,13 @@ if (process.argv.includes('--local-journal')) {
     const journalEntry = /^[/]local[/](workouts|plans)([/][0-9]+)?[/]?$/i.test(req.path);
     return (journalEntry ? journalJson : smallJson)(req,res,next);
   });
+  app.use('/api/wearables',wearableCallback(db));
   app.use('/api/auth',accounts(db));
   app.use('/api/local',requireAccount(db));
   app.use('/api/local/profile',localProfile(db));
   app.use('/api/local', (req,res,next) => req.account.profile_complete ? next()
     : res.status(403).json({error:'Сначала заполните профиль.'}), community(db));
+  app.use('/api/local/wearables',wearables(db));
   app.use('/api/local/analytics',analytics(db));
   app.use('/api/local/workouts', localJournal(db));
   app.use('/api/local/plans', localPlans(db));

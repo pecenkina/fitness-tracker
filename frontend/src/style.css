@@ -162,3 +162,15 @@ h2 {font-size:18px}h3{font-size:15px}
 .account-page {max-width:32rem;margin:8vh auto;padding:1rem}
 .account-page label {display:grid;gap:.3rem;margin:1rem 0}
 .account-page input {width:100%}
+
+/* Wearable service connections and responsive daily summaries. */
+.wearable-provider{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 0;border-top:1px solid #e6e9e4}
+.wearable-provider h3,.wearable-day h3{margin:0 0 8px}
+.wearable-provider p{margin:6px 0}
+.wearable-actions{display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0}
+.wearable-day{padding:18px 0;border-top:1px solid #e6e9e4}
+.wearable-day small{font-weight:400}
+.wearable-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;margin:12px 0 0}
+.wearable-metrics dt{font-size:.85rem;color:#59675b}
+.wearable-metrics dd{margin:4px 0 0;font-weight:600}
+@media(max-width:760px){.wearable-provider{align-items:flex-start;flex-direction:column}.wearable-actions{flex-shrink:1}.wearable-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

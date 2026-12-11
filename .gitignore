@@ -45,3 +45,7 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+
+# Local wearable credentials
+wearables_key.txt
+start.ps1
