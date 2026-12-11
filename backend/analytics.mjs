@@ -8,6 +8,56 @@ function validDate(value) {
 
 export function analytics(db) {
   const router = express.Router();
+  router.get('/exercises/:id',async (req,res)=>{
+    const {id}=req.params;
+    const {from,to}=req.query;
+    if (!/^[1-9]\d{0,9}$/.test(id) || Number(id)>2147483647 ||
+        (from!==undefined && !validDate(from)) || (to!==undefined && !validDate(to)) ||
+        (from && to && from>to)) {
+      return res.status(400).json({error:'Проверьте упражнение и границы периода.'});
+    }
+    const {rows}=await db.query(`SELECT e.id,e.name,'Гравитрон'=ANY(e.equipment) AS assisted,
+      h.workout_id,h.workout_name,h.date,h.reps,h.weight
+      FROM exercises e LEFT JOIN (
+        SELECT we.exercise_id,w.id AS workout_id,w.name AS workout_name,
+          to_char(w.workout_date,'YYYY-MM-DD') AS date,s.reps,s.weight_kg::float8 AS weight,
+          we.position AS exercise_position,s.position AS set_position
+        FROM workouts w JOIN workout_exercises we ON we.workout_id=w.id
+        JOIN workout_sets s ON s.workout_exercise_id=we.id AND s.completed
+        WHERE w.user_id=$2 AND w.status='completed'
+      ) h ON h.exercise_id=e.id WHERE e.id=$1
+      ORDER BY h.date,h.workout_id,h.exercise_position,h.set_position`,[id,req.account.id]);
+    if (!rows.length) return res.status(404).json({error:'Упражнение не найдено.'});
+    const {name,assisted}=rows[0];
+    const workouts=new Map();
+    let best=null;
+    for (const row of rows) {
+      if (row.workout_id===null) continue;
+      if (row.weight!==null) best=best===null ? row.weight :
+        assisted ? Math.min(best,row.weight) : Math.max(best,row.weight);
+      if ((from && row.date<from) || (to && row.date>to)) continue;
+      const workout=workouts.get(row.workout_id) ?? {
+        id:row.workout_id,name:row.workout_name,date:row.date,sets:[],repetitions:0,maxWeight:null,bestWeight:null};
+      workout.sets.push({reps:row.reps,weight:row.weight});
+      workout.repetitions+=row.reps;
+      if (row.weight!==null) {
+        workout.maxWeight=Math.max(workout.maxWeight??row.weight,row.weight);
+        workout.bestWeight=workout.bestWeight===null ? row.weight :
+          assisted ? Math.min(workout.bestWeight,row.weight) : Math.max(workout.bestWeight,row.weight);
+      }
+      workouts.set(workout.id,workout);
+    }
+    const dates=new Map();
+    for (const row of workouts.values()) {
+      if (row.bestWeight===null) continue;
+      const previous=dates.get(row.date) ?? row.bestWeight;
+      dates.set(row.date,assisted ? Math.min(previous,row.bestWeight) : Math.max(previous,row.bestWeight));
+    }
+    const points=[...dates];
+    const change=points.length<2 ? null : points.at(-1)[1]-points[0][1];
+    res.set('Cache-Control','no-store').json({id:Number(id),name,assisted,best,change,points,
+      workouts:[...workouts.values()].reverse()});
+  });
   router.get('/',async (req,res) => {
     const {from,to,month} = req.query;
     if (!validDate(from) || !validDate(to) || from>to ||

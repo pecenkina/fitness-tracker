@@ -6,7 +6,7 @@ const format = (value: number) => value.toLocaleString('ru-RU', {maximumFraction
 const swatches = ['#34875b','#82bc98','#b3d3bd','#b5a0d0','#578980','#7b8574'];
 const dayLabel = (date: string) => new Date(date+'T12:00').toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
 
-function Trend({points,label}: {label:string; points: [string,number][]}) {
+export function Trend({points,label}: {label:string; points: [string,number][]}) {
   if (!points.length) return <p className="empty">Укажите вес в подходах, чтобы увидеть динамику.</p>;
   const peak = Math.max(1,...points.map(([,kg]) => kg));
   const day = (date: string) => Date.parse(date+'T00:00Z')/86400000;

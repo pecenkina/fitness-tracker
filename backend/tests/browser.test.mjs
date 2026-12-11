@@ -132,6 +132,16 @@ test('Journal in Chromium',async t => {
     await volume.getByText('—',{exact:true}).waitFor();
     await page.getByLabel('Период аналитики').selectOption('month');
     await volume.getByText('370 кг',{exact:true}).waitFor();
+    await button('Упражнения').click();
+    const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Жим штанги лёжа',exact:true})});
+    await card.getByRole('button',{name:'История результатов'}).click();
+    const exerciseHistory=page.getByRole('region',{name:'История результатов упражнения'});
+    await exerciseHistory.getByText('Подходов — 2 · Повторений — 15').waitFor();
+    await page.getByLabel('История по дату').fill('2000-01-01');
+    await exerciseHistory.getByText('За этот период выполненных подходов нет.').waitFor();
+    await button('За всё время').click();
+    await exerciseHistory.getByText('Подходов — 2 · Повторений — 15').waitFor();
+    await button('← В каталог').click();
     await button('Мои планы').click();
     await button('Начать тренировку').click();
     assert.equal(await picker.first().inputValue(),secondName);

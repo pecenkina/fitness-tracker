@@ -1,3 +1,4 @@
+import {ExerciseHistory} from './exercise-history';
 import {useState} from 'react';
 import type {Exercise} from './main';
 
@@ -15,6 +16,7 @@ function Filter({label, value, options, onChange}: {
 export function Catalog({items, selected, onSelect, onStart}: {
   items: Exercise[]; selected:number[]; onSelect:(ids:number[])=>void; onStart:()=>void;
 }) {
+  const [historyId,setHistoryId]=useState<number>();
   const [search,setSearch]=useState('');
   const [muscle,setMuscle]=useState('');
   const [equipment,setEquipment]=useState('');
@@ -24,6 +26,7 @@ export function Catalog({items, selected, onSelect, onStart}: {
     (!level || levels[item.difficulty]===level));
   const options=(key:'muscles'|'equipment')=>Array.from(new Set(items.flatMap(e=>e[key]))).sort((a,b)=>a.localeCompare(b,'ru'));
   function reset() {setSearch('');setMuscle('');setEquipment('');setLevel('')}
+  if(historyId!==undefined)return <ExerciseHistory id={historyId} onClose={()=>setHistoryId(undefined)}/>;
   return <><section className="card catalog-filters">
     <label>Поиск по названию<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Например, жим"/></label>
     <Filter label="Группа мышц" value={muscle} options={options('muscles')} onChange={setMuscle}/>
@@ -41,6 +44,7 @@ export function Catalog({items, selected, onSelect, onStart}: {
         <dt>Оборудование</dt><dd>{item.equipment.join(', ') || 'Не указано'}</dd>
         <dt>Сложность</dt><dd>{levels[item.difficulty]}</dd></dl>
       <button aria-pressed={checked} disabled={!checked && selected.length>=50} onClick={()=>onSelect(checked ? selected.filter(id=>id!==item.id) : [...selected,item.id])}>
-        {checked?'Убрать из тренировки':'+ В тренировку'}</button></article>;
+        {checked?'Убрать из тренировки':'+ В тренировку'}</button>
+      <button onClick={()=>setHistoryId(item.id)}>История результатов</button></article>;
   })}</div></>;
 }

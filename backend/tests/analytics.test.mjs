@@ -22,6 +22,17 @@ test('Analytics aggregates only performed sets within inclusive dates',async t=>
       {reps:2,weight_kg:null,completed:true} ]},
       {exercise_id:assisted.id,sets:[{reps:5,weight_kg:60,completed:true},{reps:5,weight_kg:30,completed:true}]}]};
   const {id}=await send('workouts','POST',entry,201);
+  const historyPath='analytics/exercises/'+ordinary[0].id;
+  let history=await send(historyPath);
+  assert.equal(history.workouts.length,1);
+  assert.equal(history.workouts[0].sets.length,2);
+  assert.equal(history.workouts[0].repetitions,10);
+  assert.equal(history.best,20);
+  assert.equal(history.change,null);
+  assert.equal((await send('analytics/exercises/'+assisted.id)).best,30);
+  assert.equal((await send('analytics/exercises/'+ordinary[1].id)).workouts.length,0);
+  await send('analytics/exercises/2147483647','GET',undefined,404);
+  await send('analytics/exercises/invalid','GET',undefined,400);
   await send('workouts','POST',{...entry,workout_date:'2026-02-28',duration_minutes:90},201);
   await send('workouts','POST',{...entry,status:'draft',duration_minutes:60},201);
   const query='analytics?from=2026-03-01&to=2026-03-01&month=2026-03';
@@ -37,9 +48,18 @@ test('Analytics aggregates only performed sets within inclusive dates',async t=>
   changed.exercises[0].sets[0].weight_kg=40;
   await send('workouts/'+id,'PUT',changed);
   assert.equal((await send(query)).volume,320);
+  history=await send(historyPath);
+  assert.equal(history.best,40);
+  assert.equal(history.change,20);
+  const filtered=await send(historyPath+'?from=2026-03-01&to=2026-03-01');
+  assert.equal(filtered.workouts.length,1);
+  assert.equal(filtered.change,null);
+  assert.equal(filtered.workouts[0].maxWeight,40);
   await send('workouts/'+id,'DELETE',undefined,204);
   data=await send(query);
   assert.equal(data.count,0);assert.equal(data.volume,null);
+  assert.equal((await send(historyPath)).best,20);
+  assert.equal((await send(historyPath+'?from=2026-03-01')).workouts.length,0);
   await send('analytics?from=2026-02-30&to=2026-03-01&month=2026-03','GET',undefined,400);
   await send('analytics?from=2026-03-02&to=2026-03-01&month=2026-03','GET',undefined,400);
   await send('workouts','POST',{...entry,exercises:ordinary.map((e,i)=>({
@@ -57,4 +77,8 @@ test('Analytics aggregates only performed sets within inclusive dates',async t=>
     Cookie:second.headers.get('set-cookie').split(';')[0],'X-Forma-Account':String(other.id)}});
   assert.equal(response.status,200);
   assert.equal((await response.json()).count,0);
+  const otherHistory=await fetch(origin+'/api/local/'+historyPath,{headers:{
+    Cookie:second.headers.get('set-cookie').split(';')[0],'X-Forma-Account':String(other.id)}});
+  assert.equal(otherHistory.status,200);
+  assert.deepEqual((await otherHistory.json()).workouts,[]);
 });
