@@ -1,6 +1,6 @@
-import {useState} from 'react';
-import {usesCounterweight} from './load';
-import type {Exercise, Workout} from './main';
+import {useEffect,useState} from 'react';
+import {api} from './session';
+import type {Workout} from './main';
 
 const format = (value: number) => value.toLocaleString('ru-RU', {maximumFractionDigits:2});
 const swatches = ['#34875b','#82bc98','#b3d3bd','#b5a0d0','#578980','#7b8574'];
@@ -22,75 +22,49 @@ function Trend({points,label}: {label:string; points: [string,number][]}) {
     {last!==first && <text x="310" y="141" textAnchor="middle">{dayLabel(points[points.length-1][0])}</text>}</svg></>;
 }
 
-export function Overview({history,catalog,month,period,openJournal}: {period:string; history: Workout[]; catalog: Exercise[]; month: string; openJournal: (id?: number)=>void}) {
-  const [choice,setChoice] = useState('');
-  const end=new Date();const start=new Date(end);
-  start.setDate(start.getDate()-(period==='7'?6:period==='30'?29:364));
-  const rows=history.filter(w=>period==='month' ? w.workout_date.startsWith(month) :
-    w.workout_date>=start.toLocaleDateString('sv-SE') && w.workout_date<=end.toLocaleDateString('sv-SE'));
-  const muscleVolumes = new Map<string,number>();
-  const dailyBest = new Map<number, Map<string,number>>();
-  const dailyLoad = new Map<string, {sum: number; count: number}>();
-  const repetitions = new Map<number, {name: string; total: number}>();
-  let minutes: number|null=null, volume: number|null=null, maxKg: number|null=null;
-  const exercises = new Map(catalog.map(e=>[e.id,e]));
-  for(const workout of rows) {
-    if(workout.duration_minutes!==null) minutes=(minutes??0)+workout.duration_minutes;
-    for(const move of workout.exercises) {
-      if(move.completed===false) continue;
-      const exercise=exercises.get(move.exercise_id);
-      const assisted=usesCounterweight(exercise);
-      const groups=exercise?.muscles;
-      const targets=groups?.length ? groups : ['Не указано'];
-      for(const set of move.sets) {
-        if(set.completed===false) continue;
-        const previousTotal = repetitions.get(move.exercise_id)?.total ?? 0;
-        repetitions.set(move.exercise_id, {name: move.name, total: previousTotal + set.reps});
-        if(set.weight_kg===null) continue;
-        const kg=set.weight_kg, work=kg*set.reps;
-        const dates=dailyBest.get(move.exercise_id)??new Map<string,number>();
-        const previous = dates.get(workout.workout_date) ?? kg;
-        dates.set(workout.workout_date, assisted ? Math.min(previous,kg) : Math.max(previous,kg));
-        dailyBest.set(move.exercise_id,dates);
-        if (assisted) continue;
-        if (kg > 0) {
-          const day = dailyLoad.get(workout.workout_date) ?? {sum: 0, count: 0};
-          dailyLoad.set(workout.workout_date, {sum: day.sum + kg, count: day.count + 1});
-        }
-        volume=(volume??0)+work;
-        maxKg=Math.max(maxKg??0,kg);
-        for(const group of targets) muscleVolumes.set(group,(muscleVolumes.get(group)??0)+work/targets.length);
-      }
-    }
-  }
-  const options=catalog.filter(e=>dailyBest.has(e.id));
-  const chosen = options.find(e => String(e.id) === choice);
-  const trendLabel = !chosen ? 'Средний вес выполненного подхода с отягощением по дням, кг'
-    : usesCounterweight(chosen) ? 'Минимальный противовес по датам, кг' : 'Максимальный вес по датам, кг';
-  const points: [string, number][] = chosen ? Array.from(dailyBest.get(chosen.id) ?? [])
-    : Array.from(dailyLoad, ([date, load]) => [date, load.sum / load.count]);
-  points.sort(([a], [b]) => a.localeCompare(b));
+type Summary = {
+  count:number; minutes:number|null; volume:number|null; maxKg:number|null;
+  daily:[string,number][]; muscles:[string,number][];
+  exercises:{id:number;name:string;assisted:boolean;points:[string,number][]}[];
+  popular:{id:number;name:string;count:number}[];
+  repetitions:{id:number;name:string;total:number}[];
+  ranking:{id:number;name:string;kg:number}[];
+};
 
-  const frequency = new Map<number, {name: string; count: number}>();
-  for (const workout of history) {
-    if (!workout.workout_date.startsWith(month)) continue;
-    const seen = new Set<number>();
-    for (const move of workout.exercises) {
-      if (seen.has(move.exercise_id) || !move.sets.some(set => set.completed ?? move.completed ?? true)) continue;
-      seen.add(move.exercise_id);
-      const count = frequency.get(move.exercise_id)?.count ?? 0;
-      frequency.set(move.exercise_id, {name: move.name, count: count + 1});
-    }
-  }
-  const popular = [...frequency.entries()].sort(([, a], [, b]) =>
-    b.count - a.count || a.name.localeCompare(b.name, 'ru')).slice(0, 5);
-  const topReps = [...repetitions.entries()].sort(([,a],[,b]) =>
-    b.total - a.total || a.name.localeCompare(b.name,'ru')).slice(0,5);
-  const muscleRows=[...muscleVolumes].filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
+export function Overview({history,month,from,to,openJournal}: {from:string;to:string; history: Workout[]; month: string; openJournal: (id?: number)=>void}) {
+  const [choice,setChoice] = useState('');
+  const [expanded,setExpanded] = useState(false);
+  const [data,setData] = useState<Summary>();
+  const [error,setError] = useState('');
+  const [retry,setRetry] = useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setData(undefined);setError('');
+    if (!from || !to || from>to) {setError('Укажите начало и конец периода.');return}
+    const query=new URLSearchParams({from,to,month});
+    api('/api/local/analytics?'+query,{signal:controller.signal})
+      .then(async response=>{
+        const body=await response.json();
+        if (!response.ok) throw Error(body.error);
+        if (!controller.signal.aborted) setData(body);
+      }).catch(e=>{if (!controller.signal.aborted) setError(e.message)});
+    return ()=>controller.abort();
+  },[from,to,month,history,retry]);
+  if (error) return <p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>Повторить</button></p>;
+  if (!data) return <p role="status">Загружаем аналитику…</p>;
+  const {volume,minutes,maxKg}=data;
+  const options=data.exercises;
+  const chosen=options.find(e=>String(e.id)===choice);
+  const trendLabel=!chosen ? 'Средний вес выполненного подхода с отягощением по дням, кг'
+    : chosen.assisted ? 'Минимальный противовес по датам, кг' : 'Максимальный вес по датам, кг';
+  const points=chosen?.points ?? data.daily;
+  const muscleRows=data.muscles;
+  const popular=data.popular;
+  const topReps=data.repetitions;
   let angle=0;
   const stops=muscleRows.map(([,v],i)=>{const start=angle;angle+=v/(volume||1)*360;return swatches[i%swatches.length]+' '+start+'deg '+angle+'deg'});
-  const top=options.filter(e=>!usesCounterweight(e)).map(e=>({name:e.name,kg:Math.max(...dailyBest.get(e.id)!.values())})).sort((a,b)=>b.kg-a.kg).slice(0,3);
-  const stats=[['Тренировки',format(rows.length)],['Общий объём',volume===null?'—':format(volume)+' кг'],
+  const top=data.ranking.slice(0,expanded?20:5);
+  const stats=[['Тренировки',format(data.count)],['Общий объём',volume===null?'—':format(volume)+' кг'],
     ['Время занятий',minutes===null?'—':format(minutes)+' мин'],['Макс. вес',maxKg===null?'—':format(maxKg)+' кг']];
   return <><div className="stats">{stats.map(([label,value])=><section className="tile" key={label}><span>{label}</span><strong>{value}</strong></section>)}</div>
     <div className="dashboard"><section className="card"><h2>Прогресс рабочего веса</h2>
@@ -105,14 +79,15 @@ export function Overview({history,catalog,month,period,openJournal}: {period:str
       {!history.length && <p className="empty">Здесь появится первая сохранённая тренировка.</p>}</section>
     <section className="card"><h2>Популярные упражнения за месяц</h2>
       <p className="muted">Число тренировок за {new Date(month + '-01T12:00').toLocaleDateString('ru-RU', {month: 'long', year: 'numeric'})}</p>
-      {popular.map(([id, item]) => <div className="data-row" key={id}><span>{item.name}</span><b>{item.count}</b></div>)}
+      {popular.map(item => <div className="data-row" key={item.id}><span>{item.name}</span><b>{item.count}</b></div>)}
       {!popular.length && <p className="empty">В этом месяце пока нет выполненных подходов.</p>}
     </section>
     <section className="card"><h2>Топ упражнений по повторениям</h2>
       <p className="muted">Сумма повторений в выполненных подходах за выбранный период</p>
-      {topReps.map(([id,item])=><div className="data-row" key={id}><span>{item.name}</span><b>{format(item.total)} повт.</b></div>)}
+      {topReps.map(item=><div className="data-row" key={item.id}><span>{item.name}</span><b>{format(item.total)} повт.</b></div>)}
       {!topReps.length && <p className="empty">За этот период пока нет выполненных подходов.</p>}</section>
-    <section className="card"><h2>Топ упражнений</h2><p className="muted">По максимальному весу за период</p>
-      {top.map(e=><div className="data-row" key={e.name}><span>{e.name}</span><b>{format(e.kg)} кг</b></div>)}
+    <section className="card"><h2>Топ-20 по рабочему весу</h2><p className="muted">По максимальному весу за период</p>
+      {top.map(e=><div className="data-row" key={e.id}><span>{e.name}</span><b>{format(e.kg)} кг</b></div>)}
+      {data.ranking.length>5 && <button onClick={()=>setExpanded(!expanded)}>{expanded?'Свернуть':'Показать все ('+data.ranking.length+')'}</button>}
       {!top.length && <p className="empty">Пока нет подходов с указанным весом.</p>}</section></div></>;
 }

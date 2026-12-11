@@ -126,6 +126,12 @@ test('Journal in Chromium',async t => {
     await button('Обзор').click();
     const volume = page.locator('.tile').filter({hasText:'Общий объём'});
     await volume.getByText('370 кг',{exact:true}).waitFor();
+    await page.getByLabel('Период аналитики').selectOption('custom');
+    await page.getByLabel('Начало периода').fill('2000-01-01');
+    await page.getByLabel('Конец периода').fill('2000-01-02');
+    await volume.getByText('—',{exact:true}).waitFor();
+    await page.getByLabel('Период аналитики').selectOption('month');
+    await volume.getByText('370 кг',{exact:true}).waitFor();
     await button('Мои планы').click();
     await button('Начать тренировку').click();
     assert.equal(await picker.first().inputValue(),secondName);
