@@ -36,6 +36,8 @@ export function Recommendations({catalog,history,regions,goals,onGoals,toPlan}:{
   onGoals:(values:string[])=>Promise<void>;toPlan:(ids:number[])=>void
 }){
   const [chosen,setChosen]=useState<number[]>([]),[muscle,setMuscle]=useState(''),[level,setLevel]=useState('');
+  const [equipment,setEquipment]=useState<string[]>([]);
+  const [limitEquipment,setLimitEquipment]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   async function selectGoals(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,12 +49,25 @@ export function Recommendations({catalog,history,regions,goals,onGoals,toPlan}:{
   if (!goals.length) return <form className="card" onSubmit={selectGoals}><h2>Какие мышцы хочешь тренировать?</h2>
     <GoalFields regions={regions} goals={goals}/><button className="primary" disabled={busy}>Показать рекомендации</button>
     {error && <p role="alert">{error}</p>}</form>;
-  const candidates = recommend(catalog,history,goals);
-  const items=candidates.filter(({exercise:e})=> (!muscle||e.muscles.includes(muscle)) && (!level||e.difficulty===level));
+  const candidates = recommend(catalog,history,goals,{
+    difficulty:level ? level as Exercise['difficulty'] : undefined,
+    equipment:limitEquipment ? equipment : undefined
+  });
+  const availableEquipment=[...new Set(catalog.flatMap(e=>e.equipment))].filter(e=>e!=='Собственный вес').sort((a,b)=>a.localeCompare(b,'ru'));
+  const eligible=new Set(candidates.map(row=>row.exercise.id));
+  const selected=chosen.filter(id=>eligible.has(id));
+  const items=candidates.filter(({exercise:e})=> (!muscle||e.muscles.includes(muscle)));
   return <><section className="goal-card"><small>ЦЕЛЕВЫЕ ГРУППЫ МЫШЦ</small><h2>{goals.join(' · ')}</h2></section>
     <div className="line"><h2>Рекомендуемые упражнения</h2><div className="filters-inline"><select aria-label="Группа мышц" value={muscle} onChange={e=>setMuscle(e.target.value)}><option value="">Все мышцы</option>{[...new Set(candidates.flatMap(row=>row.exercise.muscles))].map(m=><option key={m}>{m}</option>)}</select>
     <select aria-label="Уровень сложности" value={level} onChange={e=>setLevel(e.target.value)}><option value="">Любой уровень</option><option value="beginner">Начальный</option><option value="intermediate">Средний</option><option value="advanced">Продвинутый</option></select></div></div>
+    <details className="card"><summary>Доступное оборудование</summary>
+      <label><input type="checkbox" checked={limitEquipment} onChange={e=>setLimitEquipment(e.target.checked)}/>Учитывать доступное оборудование</label>
+      {limitEquipment && <fieldset className="goal-options"><legend>Выберите оборудование. Упражнения с собственным весом доступны всегда.</legend>
+        {availableEquipment.map(item=><label key={item}><input type="checkbox" checked={equipment.includes(item)}
+          onChange={e=>setEquipment(e.target.checked?[...equipment,item]:equipment.filter(value=>value!==item))}/>{item}</label>)}
+      </fieldset>}
+    </details>
     <div className="entry-layout"><div>{items.map(({exercise:e,reason})=><article className="card line" key={e.id}><div><small>{reason}</small><h3>{e.name}</h3><p>{e.muscles.join(' · ')}</p></div><button aria-pressed={chosen.includes(e.id)} onClick={()=>setChosen(chosen.includes(e.id)?chosen.filter(id=>id!==e.id):[...chosen,e.id])}>{chosen.includes(e.id)?'Убрать':'+ В план'}</button></article>)}
     {!items.length && <p>В каталоге пока нет упражнений по этим условиям.</p>}</div>
-    <section className="card"><h2>Собери свой план</h2><p>Выбрано упражнений: {chosen.length}</p><button className="primary" disabled={!chosen.length} onClick={()=>toPlan(chosen)}>Создать план</button></section></div></>;
+    <section className="card"><h2>Собери свой план</h2><p>Выбрано упражнений: {selected.length}</p><button className="primary" disabled={!selected.length} onClick={()=>toPlan(selected)}>Создать план</button></section></div></>;
 }

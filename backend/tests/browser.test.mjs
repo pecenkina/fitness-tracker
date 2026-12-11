@@ -86,6 +86,24 @@ test('Journal in Chromium',async t => {
     await page.getByRole('heading',{name:'updated-settings@example.test',exact:true}).waitFor();
   });
 
+  await t.test('Recommendations honor equipment when creating a plan',async t=>{
+    const page=await pageFor(t);
+    await register(page,'recommendations@example.test');
+    await page.getByRole('button',{name:'Рекомендации',exact:true}).click();
+    await page.getByRole('article').first().waitFor();
+    await page.getByText('Доступное оборудование',{exact:true}).click();
+    await page.getByLabel('Учитывать доступное оборудование').check();
+    const cards=page.getByRole('article');
+    const names=await cards.locator('h3').allTextContents();
+    assert.ok(names.length>0);
+    const {rows}=await db.query("SELECT name,equipment FROM exercises WHERE name=ANY($1::text[])",[names]);
+    assert.ok(rows.every(row=>row.equipment.every(item=>item==='Собственный вес')));
+    await cards.first().getByRole('button',{name:'+ В план',exact:true}).click();
+    await page.getByRole('button',{name:'Создать план',exact:true}).click();
+    await page.getByRole('heading',{name:'Новый план',exact:true}).waitFor();
+    assert.equal(await page.getByRole('combobox').first().inputValue(),names[0]);
+  });
+
   await t.test('Reload, switch remembered accounts, logout',async t => {
     const page = await pageFor(t);
     const button = name => page.getByRole('button',{name,exact:true});
