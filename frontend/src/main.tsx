@@ -12,7 +12,7 @@ import {AccountSettings} from './account-settings';
 import {Accounts,Moderation,VerifyEmail} from './accounts';
 import {api,type Account} from './session';
 
-export type Exercise = {source?:string; id: number; name: string; description: string; regions:string[]; goals?:string[]; equipment: string[]; difficulty: 'beginner'|'intermediate'|'advanced'; muscles: string[]};
+export type Exercise = {source?:string; exercisedb?:boolean; id: number; name: string; description: string; regions:string[]; goals?:string[]; equipment: string[]; difficulty: 'beginner'|'intermediate'|'advanced'; muscles: string[]};
 export type Workout = {id: number; name: string; workout_date: string; status?: string; duration_minutes: number | null;
   exercises: {completed?: boolean; name: string; exercise_id: number; sets: {completed?: boolean; reps: number; weight_kg: number | null}[]}[]};
 type Plan = Pick<Workout,'id'|'name'|'exercises'>;

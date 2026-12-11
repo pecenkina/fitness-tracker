@@ -38,7 +38,7 @@ if (process.argv.includes('--local-journal')) {
   app.use('/api/local/exercises', customExercises(db));
   app.use(express.static(fileURLToPath(new URL('../frontend/dist/', import.meta.url))));
 }
-const fields = `SELECT e.source, e.id, e.name, e.description, e.difficulty, e.equipment, e.goals,
+const fields = `SELECT e.source, EXISTS(SELECT FROM exercise_sources es WHERE es.exercise_id=e.id AND es.source='exercisedb') AS exercisedb, e.id, e.name, e.description, e.difficulty, e.equipment, e.goals,
   ARRAY(SELECT DISTINCT m.body_region FROM exercise_muscles em JOIN muscle_groups m ON m.id = em.muscle_id
         WHERE em.exercise_id = e.id ORDER BY m.body_region) AS regions,
   ARRAY(SELECT m.name FROM exercise_muscles em JOIN muscle_groups m ON m.id = em.muscle_id
