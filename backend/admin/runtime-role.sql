@@ -1,4 +1,4 @@
--- Run as the database owner in the tracker database, after migrations 001–009.
+-- Run as the database owner in the tracker database, after migrations 001–010.
 BEGIN;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='fitness_app') THEN
@@ -10,7 +10,7 @@ GRANT SELECT ON users,muscle_groups,exercises,exercise_muscles,workouts,workout_
   workout_sets,plans,plan_exercises,plan_sets,sessions,email_challenges,exercise_submissions,
   workout_shares,workout_imports TO fitness_app;
 GRANT INSERT(email,password_hash,email_verified),
-  UPDATE(display_name,weight_kg,height_cm,birth_date,gender,goal,profile_complete,email_verified) ON users TO fitness_app;
+  UPDATE(email,password_hash,display_name,weight_kg,height_cm,birth_date,gender,goal,profile_complete,email_verified) ON users TO fitness_app;
 GRANT INSERT,UPDATE,DELETE ON workouts,plans,email_challenges,workout_shares TO fitness_app;
 GRANT INSERT,DELETE,UPDATE(authenticated_at) ON sessions TO fitness_app;
 GRANT INSERT,DELETE ON workout_exercises,workout_sets,plan_exercises,plan_sets TO fitness_app;

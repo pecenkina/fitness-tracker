@@ -15,6 +15,11 @@ async function matches(password,hash){
   return /^[0-9a-f]{128}$/.test(expected) && timingSafeEqual(actual,Buffer.from(expected,'hex'));
 }
 
+async function hashPassword(password) {
+  const salt=randomBytes(16).toString('hex');
+  return salt+':'+(await derive(password,salt,64)).toString('hex');
+}
+
 function sessionToken(req,id) {
   const name = cookieName(id)+'=';
   const value = (req.headers.cookie ?? '').split(';').map(p=>p.trim()).find(p=>p.startsWith(name))?.slice(name.length);
@@ -61,9 +66,9 @@ export function accounts(db){
          (action==='register' && (!validEmail(email) || password.length<10)))
         return res.status(400).json({error:'Проверьте email и пароль (от 10 символов для регистрации).'});
       let user;
+      let verifiedHash;
       if(action==='register'){
-        const salt=randomBytes(16).toString('hex');
-        const hash=salt+':'+(await derive(password,salt,64)).toString('hex');
+        const hash=await hashPassword(password);
         const result=await db.query(`WITH proof AS (
           DELETE FROM email_challenges WHERE email=$1 AND digest=$3 AND expires_at>now() RETURNING email
         ) INSERT INTO users(email,password_hash,email_verified)
@@ -75,6 +80,7 @@ export function accounts(db){
       }else{
         user=(await db.query('SELECT id,email,email_verified,profile_complete,(moderator AND email_verified) AS moderator,password_hash FROM users WHERE lower(email)=$1',[email])).rows[0];
         if(!await matches(password,user?.password_hash))return res.status(401).json({error:'Проверьте почту и пароль.'});
+        verifiedHash=user.password_hash;
         delete user.password_hash;
       }
       const token=randomBytes(32).toString('hex');
@@ -82,20 +88,70 @@ export function accounts(db){
       const age=(remembered?720:8)*3600_000;
       await db.query('DELETE FROM sessions WHERE expires_at<=now()');
       const previous = sessionToken(req,user.id);
-      await db.query(`WITH replaced AS (
-        DELETE FROM sessions WHERE user_id=$2 AND digest=$5
+      const session=await db.query(`WITH owner AS (
+        SELECT id FROM users WHERE id=$2 AND ($6::text IS NULL OR password_hash=$6) FOR UPDATE
+      ), replaced AS (
+        DELETE FROM sessions WHERE user_id IN (SELECT id FROM owner) AND digest=$5
       ) INSERT INTO sessions(digest,user_id,expires_at,remembered,authenticated_at)
-        VALUES($1,$2,now()+$3::bigint*interval '1 millisecond',$4,now())`,[digest(token),user.id,age,remembered,previous ? digest(previous) : null]);
+        SELECT $1,id,now()+$3::bigint*interval '1 millisecond',$4,now() FROM owner RETURNING digest`,
+        [digest(token),user.id,age,remembered,previous ? digest(previous) : null,verifiedHash ?? null]);
+      if(!session.rowCount)return res.status(401).json({error:'Повторите вход с текущим паролем.'});
       res.cookie(cookieName(user.id),token,{...cookieOptions,...(remembered?{maxAge:age}:{})})
         .set('Cache-Control','no-store').json({...user,remembered});
     });
   }
   router.use(requireAccount(db));
   router.get('/me',(req,res)=>res.json(req.account));
+  router.put('/credentials',limiter(20),limiter(8,req=>String(req.account.id)),async(req,res)=>{
+    const {current_password,new_password,email,code}=req.body ?? {};
+    const changePassword=new_password!==undefined;
+    const changeEmail=email!==undefined;
+    const address=typeof email==='string' ? email.trim().toLowerCase() : '';
+    if (typeof current_password!=='string' || !current_password || current_password.length>256 ||
+        (!changePassword && !changeEmail) ||
+        (changePassword && (typeof new_password!=='string' || new_password.length<10 || new_password.length>256)) ||
+        (changeEmail && !validEmail(address))) {
+      return res.status(400).json({error:'Проверьте email и пароль. Новый пароль — от 10 до 256 символов.'});
+    }
+    const client=await db.connect();
+    try {
+      await client.query('BEGIN');
+      const {rows:[user]}=await client.query('SELECT email,password_hash FROM users WHERE id=$1 FOR UPDATE',[req.account.id]);
+      const session=await client.query('SELECT digest FROM sessions WHERE digest=$1 AND expires_at>now()',[req.sessionDigest]);
+      if (!session.rowCount) {await client.query('ROLLBACK');return res.status(401).json({error:'Войдите снова.'});}
+      if (!await matches(current_password,user.password_hash)) {
+        await client.query('ROLLBACK');return res.status(403).json({error:'Текущий пароль неверен.'});
+      }
+      if (changeEmail && address!==user.email) {
+        if (publicOrigin && !mailEnabled) {
+          await client.query('ROLLBACK');return res.status(503).json({error:'Для смены email администратору нужно настроить почту.'});
+        }
+        const occupied=await client.query('SELECT id FROM users WHERE lower(email)=$1 AND id<>$2',[address,req.account.id]);
+        if(occupied.rowCount) {await client.query('ROLLBACK');return res.status(409).json({error:'Этот email уже занят.'});}
+        if (mailEnabled) {
+          const proof=await client.query('DELETE FROM email_challenges WHERE email=$1 AND digest=$2 AND expires_at>now() RETURNING email',
+            [address,digest(typeof code==='string'?code.trim():'')]);
+          if(!proof.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'Введите действующий код с новой почты.'});}
+        }
+        await client.query('UPDATE users SET email=$2,email_verified=$3 WHERE id=$1',[req.account.id,address,mailEnabled]);
+      }
+      if (changePassword) await client.query('UPDATE users SET password_hash=$2 WHERE id=$1',[req.account.id,await hashPassword(new_password)]);
+      await client.query('DELETE FROM sessions WHERE user_id=$1 AND digest<>$2',[req.account.id,req.sessionDigest]);
+      await client.query('UPDATE sessions SET authenticated_at=now() WHERE digest=$1',[req.sessionDigest]);
+      const {rows:[account]}=await client.query(`SELECT id,email,email_verified,profile_complete,
+        (moderator AND email_verified) AS moderator FROM users WHERE id=$1`,[req.account.id]);
+      await client.query('COMMIT');
+      res.json({...account,remembered:req.account.remembered});
+    } catch(error) {
+      await client.query('ROLLBACK');
+      if(error.code==='23505')return res.status(409).json({error:'Этот email уже занят.'});
+      throw error;
+    } finally {client.release();}
+  });
   router.post('/verify',limiter(20),async(req,res)=>{
     const result=await db.query(`WITH proof AS (DELETE FROM email_challenges
       WHERE email=$1 AND digest=$2 AND expires_at>now() RETURNING email)
-      UPDATE users SET email_verified=true WHERE id=$3 AND EXISTS(SELECT FROM proof)`,
+      UPDATE users SET email_verified=true WHERE id=$3 AND email=$1 AND EXISTS(SELECT FROM proof)`,
       [req.account.email,digest(String(req.body?.code ?? '').trim()),req.account.id]);
     if(!result.rowCount)return res.status(400).json({error:'Код неверен или истёк.'});
     res.sendStatus(204);

@@ -8,6 +8,7 @@ import {Catalog} from './catalog';
 import {usesCounterweight, describeWeight} from './load';
 import {Overview} from './overview';
 import './style.css';
+import {AccountSettings} from './account-settings';
 import {Accounts,Moderation,VerifyEmail} from './accounts';
 import {api,type Account} from './session';
 
@@ -136,7 +137,7 @@ function Editor({mode,day,catalog, initial, template, selected, onClose, onSave}
   </fieldset></form>;
 }
 
-function App({user,choose}:{user:Account;choose:(forget?:boolean)=>void}) {
+function App({user,choose,updateAccount}:{user:Account;updateAccount:(account:Account)=>void;choose:(forget?:boolean)=>void}) {
   const [catalog,setCatalog] = useState<Exercise[]>([]);
   const [shareUrl,setShareUrl]=useState('');
   const regions = [...new Set(catalog.flatMap(exercise => exercise.regions))].sort((a,b)=>a.localeCompare(b,'ru'));
@@ -282,7 +283,7 @@ function App({user,choose}:{user:Account;choose:(forget?:boolean)=>void}) {
         {period==='custom' && <><label>С<input aria-label="Начало периода" type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)}/></label>
           <label>По<input aria-label="Конец периода" type="date" value={to} min={from} onChange={e=>setTo(e.target.value)}/></label></>}
       </div>}<button className="primary" disabled={loading || !!error || !catalog.length} onClick={() => edit()}>+ Добавить тренировку</button></div>}
-      {page==='profile' && <section className="card"><h2>{user.email}</h2><p>ID аккаунта: {user.id}</p><VerifyEmail user={user}/><button onClick={async()=>{try{if(!user.remembered)await request('/api/auth/logout',{method:'POST'});choose(!user.remembered)}catch(e){setNotice(message(e))}}}>Сменить аккаунт</button> <button onClick={async()=>{try{await request('/api/auth/logout',{method:'POST'});choose(true)}catch(e){setNotice(message(e))}}}>Выйти</button></section>}
+      {page==='profile' && <section className="card"><h2>{user.email}</h2><p>ID аккаунта: {user.id}</p><VerifyEmail user={user}/><AccountSettings user={user} onSave={updateAccount}/><button onClick={async()=>{try{if(!user.remembered)await request('/api/auth/logout',{method:'POST'});choose(!user.remembered)}catch(e){setNotice(message(e))}}}>Сменить аккаунт</button> <button onClick={async()=>{try{await request('/api/auth/logout',{method:'POST'});choose(true)}catch(e){setNotice(message(e))}}}>Выйти</button></section>}
       {page==='catalog' && user.moderator && <Moderation refresh={()=>reload(n=>n+1)}/>}
       {shareUrl && <label>Ссылка на тренировку (действует до 7 дней)<input readOnly value={shareUrl} onFocus={e=>e.target.select()}/></label>}
       {notice && <p role="status">{notice}</p>}
@@ -318,4 +319,4 @@ function App({user,choose}:{user:Account;choose:(forget?:boolean)=>void}) {
         </details>)}</>}</>}</>}
   </main></div>;
 }
-createRoot(document.getElementById('root')!).render(<Accounts>{(user,choose)=><App key={user.id} user={user} choose={choose}/>}</Accounts>);
+createRoot(document.getElementById('root')!).render(<Accounts>{(user,choose,updateAccount)=><App key={user.id} user={user} choose={choose} updateAccount={updateAccount}/>}</Accounts>);

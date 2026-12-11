@@ -5,7 +5,7 @@ type Remembered=Pick<Account,'id'|'email'>;
 function remembered():Remembered[]{
   try{return JSON.parse(localStorage.getItem('forma.rememberedAccounts') || '[]')}catch{return []}
 }
-export function Accounts({children}:{children:(user:Account,choose:(forget?:boolean)=>void)=>ReactNode}){
+export function Accounts({children}:{children:(user:Account,choose:(forget?:boolean)=>void,update:(account:Account)=>void)=>ReactNode}){
   const [user,setUser]=useState<Account>();
   const [list,setList]=useState(remembered);
   const [mode,setMode]=useState<'login'|'register'>('login');
@@ -59,7 +59,7 @@ export function Accounts({children}:{children:(user:Account,choose:(forget?:bool
     }catch(err){setError(err instanceof Error?err.message:'Ошибка входа')}
     finally{setBusy(false)}
   }
-  if(user) return children(user,choose);
+  if(user) return children(user,choose,activate);
   return <main className="account-page"><section className="card"><b className="brand"><i/>FORMA</b><h1>{mode==='register'?'Регистрация':'Вход'}</h1>
     {location.hash.startsWith('#share=') && <p>Войдите в аккаунт, в который хотите добавить тренировку.</p>}
     {list.length>0 && <div><h3>Аккаунты на устройстве</h3>{list.map(a=><button key={a.id} disabled={busy} onClick={()=>resume(String(a.id))}>{a.email}</button>)}</div>}

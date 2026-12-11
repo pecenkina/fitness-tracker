@@ -64,6 +64,28 @@ test('Journal in Chromium',async t => {
     await page.getByRole('heading',{name:'Александр',exact:true}).waitFor();
   });
 
+  await t.test('Profile credential form updates remembered email and clears passwords',async t=>{
+    const page=await pageFor(t);
+    await register(page,'settings@example.test');
+    const form=page.getByRole('form',{name:'Настройки аккаунта'});
+    await form.getByLabel('Email',{exact:true}).fill('updated-settings@example.test');
+    await form.getByLabel('Текущий пароль').fill('wrong');
+    await form.getByRole('button',{name:'Сохранить данные аккаунта'}).click();
+    await form.getByRole('alert').getByText('Текущий пароль неверен.').waitFor();
+    assert.equal(await form.getByLabel('Текущий пароль').inputValue(),'');
+    await form.getByLabel('Текущий пароль').fill('Browser fixture 42');
+    await form.getByLabel('Новый пароль',{exact:true}).fill('Updated password 42');
+    await form.getByLabel('Повторите новый пароль').fill('Updated password 42');
+    await form.getByRole('button',{name:'Сохранить данные аккаунта'}).click();
+    await form.getByRole('status').getByText(/Данные аккаунта сохранены/).waitFor();
+    await page.getByRole('heading',{name:'updated-settings@example.test',exact:true}).waitFor();
+    assert.equal(await form.getByLabel('Новый пароль',{exact:true}).inputValue(),'');
+    await page.getByRole('button',{name:'Сменить аккаунт',exact:true}).click();
+    await page.getByRole('button',{name:'updated-settings@example.test',exact:true}).click();
+    await page.getByRole('button',{name:'Профиль',exact:true}).click();
+    await page.getByRole('heading',{name:'updated-settings@example.test',exact:true}).waitFor();
+  });
+
   await t.test('Reload, switch remembered accounts, logout',async t => {
     const page = await pageFor(t);
     const button = name => page.getByRole('button',{name,exact:true});
