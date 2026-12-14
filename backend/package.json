@@ -2,7 +2,21 @@
   "name": "fitness-tracker-backend",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22"},
-  "scripts": {"start": "node server.mjs"},
-  "dependencies": {"express": "^5.1.0", "pg": "^8.16.0"}
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "journal": "node server.mjs --local-journal",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "nodemailer": "^10.6.1",
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
 }

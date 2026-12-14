@@ -1,11 +1,49 @@
 import express from 'express';
 import pg from 'pg';
+import {fileURLToPath} from 'node:url';
+import {localJournal, localPlans, customExercises, localProfile} from './journal.mjs';
 import {localizeExercise} from './catalog/exercisedb-ru.mjs';
 
+import {accounts,requireAccount} from './accounts.mjs';
+import {protectJournal,publicOrigin} from './security.mjs';
+import {wearables,wearableCallback} from './wearables.mjs';
+import {analytics} from './analytics.mjs';
+import {community} from './community.mjs';
+
 const db = new pg.Pool({connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 4000});
-db.on('error', error => console.error('PostgreSQL:', error.message));
+db.on('error', () => console.error('PostgreSQL: соединение с базой прервано.'));
 const app = express();
-const fields = `SELECT e.id, e.name, e.description, e.difficulty, e.equipment, e.goals,
+const host=process.env.HOST || '127.0.0.1';
+if (process.argv.includes('--local-journal')) {
+  protectJournal(app,host);
+  if(publicOrigin){
+    const {rows}=await db.query("SELECT has_column_privilege(current_user,'users','moderator','UPDATE') AS excessive");
+    if(rows[0].excessive)throw Error('Для сетевого запуска используйте роль приложения без права назначения модераторов.');
+  }
+  const smallJson = express.json({limit:'4kb'});
+  const journalJson = express.json({limit:'200kb'});
+  app.use('/api', (req,res,next) => {
+    if (!req.headers['transfer-encoding'] && !Number(req.headers['content-length'])) return next();
+    if (!req.is('application/json')) return res.status(415).json({error:'Требуется application/json.'});
+    const journalEntry = /^[/]local[/](workouts|plans)([/][0-9]+)?[/]?$/i.test(req.path);
+    return (journalEntry ? journalJson : smallJson)(req,res,next);
+  });
+  app.use('/api/wearables',wearableCallback(db));
+  app.use('/api/auth',accounts(db));
+  app.use('/api/local',requireAccount(db));
+  app.use('/api/local/profile',localProfile(db));
+  app.use('/api/local', (req,res,next) => req.account.profile_complete ? next()
+    : res.status(403).json({error:'Сначала заполните профиль.'}), community(db));
+  app.use('/api/local/wearables',wearables(db));
+  app.use('/api/local/analytics',analytics(db));
+  app.use('/api/local/workouts', localJournal(db));
+  app.use('/api/local/plans', localPlans(db));
+  app.use('/api/local/exercises', customExercises(db));
+  app.use(express.static(fileURLToPath(new URL('../frontend/dist/', import.meta.url))));
+}
+const fields = `SELECT e.source, EXISTS(SELECT FROM exercise_sources es WHERE es.exercise_id=e.id AND es.source='exercisedb') AS exercisedb, e.id, e.name, e.description, e.difficulty, e.equipment, e.goals,
+  ARRAY(SELECT DISTINCT m.body_region FROM exercise_muscles em JOIN muscle_groups m ON m.id = em.muscle_id
+        WHERE em.exercise_id = e.id ORDER BY m.body_region) AS regions,
   ARRAY(SELECT m.name FROM exercise_muscles em JOIN muscle_groups m ON m.id = em.muscle_id
         WHERE em.exercise_id = e.id ORDER BY m.name) AS muscles FROM exercises e`;
 const positiveId = value => /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= 2147483647;
@@ -65,10 +103,12 @@ app.get('/api/exercisedb/:id', async (req, res) => {
 });
 
 app.use((error, req, res, next) => {
-  if (res.headersSent) return next(error);
-  console.error(error.message);
+  if (res.headersSent) return next(new Error('Ошибка передачи ответа API.'));
+  const clientErrors = {400:'Некорректное тело запроса.',413:'Слишком большой запрос.',415:'Неподдерживаемый формат запроса.'};
+  if (Object.hasOwn(clientErrors,error.status)) return res.status(error.status).json({error:clientErrors[error.status]});
+  console.error('Ошибка обработки запроса к API.');
   res.status(500).json({error: 'Не удалось обработать запрос'});
 });
 
 const port = Number(process.env.PORT ?? 3000);
-app.listen(port, '127.0.0.1', () => console.log('Fitness API: http://127.0.0.1:' + port));
+const server = app.listen(port, host, () => console.log('Fitness API: http://' + host + ':' + server.address().port));
